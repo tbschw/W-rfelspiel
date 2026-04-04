@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Würfelspiel-Zähler</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #eee; min-height: 100vh; padding: 20px; }
+    h1 { text-align: center; font-size: 2rem; margin-bottom: 6px; color: #e94560; }
+    .subtitle { text-align: center; color: #aaa; margin-bottom: 24px; font-size: 0.9rem; }
+
+```
+.nav-tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 24px; }
+.nav-tab { padding: 8px 20px; border-radius: 20px; border: 2px solid #0f3460; background: transparent; color: #aaa; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; }
+.nav-tab.active { background: #e94560; border-color: #e94560; color: #fff; }
+
+#setup { max-width: 480px; margin: 0 auto 32px; background: #16213e; border-radius: 12px; padding: 20px; }
+#setup h2 { margin-bottom: 14px; font-size: 1.1rem; color: #e94560; }
+.setup-row { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; }
+.setup-row input[type="text"] { flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid #0f3460; background: #0f3460; color: #eee; font-size: 1rem; }
+
+button { padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font-size: 0.95rem; font-weight: 600; transition: opacity 0.15s, transform 0.1s; }
+button:hover { opacity: 0.85; }
+button:active { transform: scale(0.96); }
+.btn-add    { background: #0f3460; color: #eee; }
+.btn-start  { background: #e94560; color: #fff; width: 100%; padding: 10px; font-size: 1rem; margin-top: 8px; }
+.btn-remove { background: transparent; color: #e94560; font-size: 1.1rem; padding: 4px 8px; }
+
+#game { display: none; }
+.game-layout { display: grid; grid-template-columns: 1fr 320px; gap: 20px; max-width: 1100px; margin: 0 auto; }
+@media (max-width: 780px) { .game-layout { grid-template-columns: 1fr; } }
+
+.round-banner { text-align: center; background: #16213e; border-radius: 10px; padding: 10px; margin-bottom: 16px; font-size: 0.95rem; color: #aaa; }
+.round-banner strong { color: #e94560; font-size: 1.1rem; }
+
+/* Dice counter bar */
+.dice-bar { display: flex; align-items: center; gap: 10px; background: #0f3460; border-radius: 10px; padding: 8px 14px; margin-bottom: 12px; }
+.dice-bar-label { font-size: 0.7rem; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
+.dice-pips { display: flex; gap: 5px; }
+.die { width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; transition: all 0.2s; }
+.die.available { background: #1a5c8a; border: 2px solid #4aa8e8; }
+.die.used      { background: #222; border: 2px solid #333; opacity: 0.35; }
+.dice-count-label { font-size: 0.85rem; font-weight: 700; color: #4aa8e8; margin-left: 4px; }
+
+.player-card { background: #16213e; border-radius: 12px; padding: 16px; margin-bottom: 16px; border: 2px solid transparent; transition: border-color 0.2s; }
+.player-card.active-player { border-color: #e94560; }
+.card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.player-name-badge { font-size: 1.1rem; font-weight: 700; }
+.score-chips { display: flex; gap: 12px; align-items: center; }
+.chip { text-align: center; }
+.chip .val { font-size: 1.4rem; font-weight: 800; color: #e94560; }
+.chip .lbl { font-size: 0.65rem; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+
+.throw-tracker { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.throw-slot { flex: 1; min-width: 70px; background: #0f3460; border-radius: 8px; padding: 8px; text-align: center; min-height: 64px; border: 2px solid transparent; transition: border-color 0.2s; }
+.throw-slot.current { border-color: #e94560; background: #1a1a4e; }
+.throw-slot.done    { border-color: #2a5c3a; }
+.throw-slot.bonus   { border-color: #f0c040; background: #2a1f00; }
+.throw-slot.extra   { border-color: #7fffaa; background: #001f10; }
+.throw-slot.six     { border-color: #ffdd00; background: #1a1a00; }
+.slot-label { font-size: 0.65rem; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+.slot-val   { font-size: 0.8rem; color: #eee; min-height: 22px; line-height: 1.4; }
+.slot-total { font-size: 1.1rem; font-weight: 800; color: #7fffaa; margin-top: 2px; }
+
+.current-throw-box { background: #1a1a4e; border: 2px solid #e94560; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+.current-throw-box.bonus-mode { border-color: #f0c040; background: #2a1f00; }
+.current-throw-box .ct-label { font-size: 0.75rem; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; }
+.current-throw-box .ct-items { font-size: 0.82rem; color: #ccc; margin-top: 2px; min-height: 18px; }
+.current-throw-box .ct-total { font-size: 1.6rem; font-weight: 900; color: #e94560; white-space: nowrap; }
+.current-throw-box.bonus-mode .ct-total { color: #f0c040; }
+.current-throw-box .ct-total small { font-size: 0.7rem; color: #888; font-weight: 400; }
+
+.sixofakind-banner {
+  background: linear-gradient(90deg,#1a1a00,#3a3a00,#1a1a00);
+  border: 2px solid #ffdd00; border-radius: 10px; padding: 10px 14px;
+  margin-bottom: 10px; text-align: center; font-size: 0.95rem; font-weight: 700; color: #ffdd00;
+  animation: glow 1s ease-in-out infinite alternate;
+}
+@keyframes glow { from{box-shadow:0 0 4px #ffdd00} to{box-shadow:0 0 16px #ffdd00} }
+
+.section-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; color: #888; margin-bottom: 6px; }
+.btn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; margin-bottom: 10px; }
+
+.score-btn { background: #0f3460; color: #eee; border-radius: 8px; padding: 7px 4px; font-size: 0.82rem; font-weight: 600; text-align: center; border: 1px solid transparent; line-height: 1.3; }
+.score-btn:hover:not(:disabled) { border-color: #e94560; }
+.score-btn.special { background: #2a1040; color: #d4a0ff; }
+.score-btn.special:hover:not(:disabled) { border-color: #d4a0ff; }
+.score-btn.bust-btn { background: #3a0a0a; color: #ff6b6b; }
+.score-btn.bust-btn:hover { border-color: #ff6b6b; }
+.score-btn:disabled { opacity: 0.25; cursor: not-allowed; }
+
+.action-row { display: flex; gap: 6px; margin-top: 8px; }
+.btn-close-throw { flex: 1; background: #0f3460; color: #7fffaa; font-size: 0.9rem; border: 1px solid #2a5c3a; }
+.btn-close-throw:disabled { background: #111; color: #444; cursor: not-allowed; opacity: 1; border-color: transparent; }
+.btn-stop { flex: 1; background: #1a5c2a; color: #7fffaa; font-size: 0.9rem; }
+.btn-stop:disabled { background: #1a2a1a; color: #445; cursor: not-allowed; opacity: 1; }
+.btn-undo-item { background: #333; color: #ccc; font-size: 0.85rem; }
+
+.throw-status { font-size: 0.78rem; color: #aaa; text-align: center; margin-top: 8px; min-height: 18px; }
+.throw-status.warn  { color: #ffaa44; }
+.throw-status.good  { color: #7fffaa; }
+.throw-status.bust  { color: #ff6b6b; font-weight: 700; }
+.throw-status.bonus { color: #f0c040; font-weight: 700; }
+
+.right-panel { display: flex; flex-direction: column; gap: 16px; }
+.leaderboard { background: #16213e; border-radius: 12px; padding: 16px; }
+.leaderboard h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: #e94560; margin-bottom: 12px; text-align: center; }
+.lb-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 8px; margin-bottom: 4px; background: #0f3460; }
+.lb-row.lb-leader { background: #2a1f00; }
+.lb-row.lb-active  { outline: 2px solid #e94560; }
+.lb-rank  { font-size: 0.85rem; color: #aaa; width: 20px; text-align: center; }
+.lb-name  { flex: 1; font-weight: 600; font-size: 0.95rem; }
+.lb-score { font-weight: 800; color: #e94560; font-size: 1rem; }
+.lb-rounds{ font-size: 0.72rem; color: #888; }
+.progress-wrap { background: #0f3460; border-radius: 4px; height: 6px; margin-top: 4px; overflow: hidden; }
+.progress-bar  { height: 100%; background: #e94560; border-radius: 4px; transition: width 0.4s; }
+
+.rules-card { background: #16213e; border-radius: 12px; padding: 16px; }
+.rules-card h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: #e94560; margin-bottom: 10px; }
+.rules-card ul { list-style: none; font-size: 0.82rem; color: #bbb; line-height: 1.8; }
+.rules-card ul li::before { content: '🎲 '; }
+
+.global-controls { display: flex; justify-content: center; gap: 10px; margin-bottom: 16px; }
+.btn-reset { background: #333; color: #ccc; }
+
+#winner-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; align-items: center; justify-content: center; }
+#winner-overlay.show { display: flex; }
+.winner-box { background: #16213e; border-radius: 16px; padding: 40px; text-align: center; max-width: 400px; }
+.winner-box h2 { font-size: 2rem; color: #f0c040; margin-bottom: 8px; }
+.winner-box p  { color: #aaa; margin-bottom: 20px; }
+.winner-box .winner-score { font-size: 3rem; font-weight: 900; color: #e94560; }
+
+/* Stats */
+.stats-container { max-width: 900px; margin: 0 auto; }
+.stats-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.stats-header h2 { font-size: 1.3rem; color: #e94560; }
+.btn-clear-stats { background: #3a0a0a; color: #ff6b6b; font-size: 0.85rem; }
+.stats-empty { text-align: center; color: #555; padding: 60px 0; font-size: 1rem; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-bottom: 28px; }
+.stat-card  { background: #16213e; border-radius: 12px; padding: 16px; text-align: center; }
+.stat-card .sv { font-size: 1.8rem; font-weight: 900; color: #e94560; }
+.stat-card .sl { font-size: 0.75rem; color: #888; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+.history-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.history-table th { text-align: left; color: #888; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; padding: 6px 8px; border-bottom: 1px solid #0f3460; }
+.history-table td { padding: 8px; border-bottom: 1px solid #0f3460; }
+.history-table tr:last-child td { border-bottom: none; }
+.winner-cell { color: #f0c040; font-weight: 700; }
+.player-stats-section { margin-bottom: 28px; }
+.player-stats-section h3 { font-size: 0.9rem; color: #e94560; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+.player-stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.ps-card { background: #16213e; border-radius: 10px; padding: 12px 14px; }
+.ps-name { font-weight: 700; margin-bottom: 8px; font-size: 0.95rem; }
+.ps-row  { display: flex; justify-content: space-between; font-size: 0.8rem; color: #aaa; margin-bottom: 4px; }
+.ps-row span:last-child { color: #eee; font-weight: 600; }
+.section-divider { height: 1px; background: #0f3460; margin: 24px 0; }
+```
+
+  </style>
+</head>
+<body>
+
+<h1>🎲 Würfelspiel</h1>
+<p class="subtitle">Ziel: 15.000 Punkte · Mind. 300 pro Runde · Mind. 1 Würfel pro Wurf</p>
+
+<div class="nav-tabs">
+  <button class="nav-tab active" id="tab-game" onclick="showTab('game')">🎮 Spiel</button>
+  <button class="nav-tab" id="tab-stats" onclick="showTab('stats')">📊 Statistiken</button>
+</div>
+
+<div id="view-game">
+  <div id="setup">
+    <h2>Spieler einrichten</h2>
+    <div id="player-list"></div>
+    <div class="setup-row">
+      <input type="text" id="new-player-name" placeholder="Spielername" />
+      <button class="btn-add" onclick="addPlayer()">+ Hinzufügen</button>
+    </div>
+    <button class="btn-start" onclick="startGame()">Spiel starten ▶</button>
+  </div>
+
+  <div id="game">
+    <div class="global-controls">
+      <button class="btn-reset" onclick="resetGame()">↺ Neu starten</button>
+    </div>
+    <div class="game-layout">
+      <div id="left-panel"></div>
+      <div class="right-panel">
+        <div class="leaderboard">
+          <h2>🏆 Rangliste</h2>
+          <div id="leaderboard-body"></div>
+        </div>
+        <div class="rules-card">
+          <h2>📋 Punktübersicht</h2>
+          <ul>
+            <li>Einzelne 1 = 100 Pkt. (1 Würfel)</li>
+            <li>Einzelne 5 = 50 Pkt. (1 Würfel)</li>
+            <li>Drilling = 3 Würfel</li>
+            <li>Drei 1er = 1.000 Pkt.</li>
+            <li>Drei 2er–6er = 200–600 Pkt.</li>
+            <li>Drei Paare = 750 Pkt. (6 Würfel)</li>
+            <li>Straße (1–6) = 2.000 Pkt. (6 Würfel)</li>
+            <li>6 Gleiche = 10.000 Pkt. (6 Würfel)</li>
+            <li>6x gleiche Zahl über Würfe = nur 10.000 Pkt.</li>
+            <li>Mind. 300 Pkt. nach 3 Würfen</li>
+            <li>Voller Wurf → Bonus mit 6 Würfeln</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="view-stats" style="display:none">
+  <div class="stats-container">
+    <div class="stats-header">
+      <h2>📊 Spielstatistiken</h2>
+      <button class="btn-clear-stats" onclick="clearStats()">🗑 Verlauf löschen</button>
+    </div>
+    <div id="stats-content"></div>
+  </div>
+</div>
+
+<div id="winner-overlay">
+  <div class="winner-box">
+    <div style="font-size:3rem">🏆</div>
+    <h2 id="winner-name"></h2>
+    <div class="winner-score" id="winner-score"></div>
+    <p style="margin-top:8px">Punkte</p>
+    <p id="winner-sub"></p>
+    <button class="btn-start" style="margin-top:20px" onclick="resetGame()">Neues Spiel</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════════
+const WIN_SCORE  = 15000;
+const MIN_ROUND  = 300;
+const MAX_THROWS = 3;
+const TOTAL_DICE = 6;
+const LS_HISTORY = 'wuerfelspiel_v2_history';
+
+// How many dice each combination consumes
+const COMBO_DICE = {
+  100:   1,   // single 1
+  50:    1,   // single 5
+  200:   3,   // three 2s
+  300:   3,   // three 3s
+  400:   3,   // three 4s
+  500:   3,   // three 5s
+  600:   3,   // three 6s
+  1000:  3,   // three 1s
+  750:   6,   // three pairs
+  2000:  6,   // straight
+  10000: 6,   // six of a kind (single throw)
+};
+
+// Minimum dice required for each combo
+// (same as COMBO_DICE, used for availability check)
+const COMBO_MIN_DICE = COMBO_DICE;
+
+// Drilling pts by face, for six-of-a-kind detection
+const DRILLING_PTS_BY_FACE = { 1: 1000, 2: 200, 3: 300, 4: 400, 5: 500, 6: 600 };
+const FACE_BY_DRILLING_PTS = Object.fromEntries(
+  Object.entries(DRILLING_PTS_BY_FACE).map(([f, p]) => [p, Number(f)])
+);
+
+// ═══════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════
+let players          = [];
+let round            = 1;
+let activeIndex      = 0;
+let throwSlots       = [];     // { items[], pts, diceUsed, bonus, isSix }
+let currentItems     = [];     // items in the open (uncommitted) throw
+let roundPoints      = 0;      // sum of committed throw pts
+let bonusThrowMode   = false;  // true → next throw starts with 6 dice
+let finalRound       = false;
+let finalRoundLeader = -1;
+
+// Drilling tracker for six-of-a-kind detection
+// face (1-6) → number of drillings committed this round
+let drillingCount = {};
+let sixAlert      = null; // { face } when six-of-a-kind fires
+
+// ═══════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════
+const currentThrowPts  = () => currentItems.reduce((s, x) => s + x.pts, 0);
+const currentThrowDice = () => currentItems.reduce((s, x) => s + (COMBO_DICE[x.pts] || 0), 0);
+const totalRoundPts    = () => roundPoints + currentThrowPts();
+
+// Dice available at the START of the current throw
+function diceAtStartOfThrow() {
+  if (bonusThrowMode) return TOTAL_DICE; // bonus always starts fresh
+  // Sum dice used in committed throws (non-bonus), but reset to 6 after each full throw
+  let remaining = TOTAL_DICE;
+  for (const slot of throwSlots) {
+    if (slot.isSix) {
+      // Six-of-a-kind over throws → treat as full (reset to 6 for bonus)
+      remaining = TOTAL_DICE;
+    } else if (slot.bonus) {
+      remaining = TOTAL_DICE - slot.diceUsed; // bonus throw started fresh
+    } else {
+      remaining -= slot.diceUsed;
+      if (remaining <= 0) remaining = TOTAL_DICE; // full throw → next starts fresh
+    }
+  }
+  return remaining;
+}
+
+// Dice still available in the CURRENT throw after items already chosen
+function diceLeftInThrow() {
+  return diceAtStartOfThrow() - currentThrowDice();
+}
+
+// Can a given combo be added right now?
+function canAdd(pts) {
+  const need = COMBO_MIN_DICE[pts] || 0;
+  return diceLeftInThrow() >= need;
+}
+
+// ═══════════════════════════════════════════════════════
+// TAB NAVIGATION
+// ═══════════════════════════════════════════════════════
+function showTab(tab) {
+  document.getElementById('view-game').style.display  = tab === 'game'  ? '' : 'none';
+  document.getElementById('view-stats').style.display = tab === 'stats' ? '' : 'none';
+  document.getElementById('tab-game').classList.toggle('active',  tab === 'game');
+  document.getElementById('tab-stats').classList.toggle('active', tab === 'stats');
+  if (tab === 'stats') renderStats();
+}
+
+// ═══════════════════════════════════════════════════════
+// LOCAL STORAGE
+// ═══════════════════════════════════════════════════════
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(LS_HISTORY) || '[]'); } catch { return []; }
+}
+function appendGame(rec) {
+  const h = loadHistory(); h.push(rec); localStorage.setItem(LS_HISTORY, JSON.stringify(h));
+}
+function clearStats() {
+  if (confirm('Spielverlauf wirklich löschen?')) { localStorage.removeItem(LS_HISTORY); renderStats(); }
+}
+
+// ═══════════════════════════════════════════════════════
+// SETUP
+// ═══════════════════════════════════════════════════════
+function addPlayer(name) {
+  const input = document.getElementById('new-player-name');
+  const n = (name || input.value).trim();
+  if (!n) return;
+  players.push({ name: n, totalScore: 0, roundScores: [] });
+  input.value = '';
+  renderSetupList();
+}
+function removePlayer(i) { players.splice(i, 1); renderSetupList(); }
+function renderSetupList() {
+  document.getElementById('player-list').innerHTML = players.map((p, i) => `
+    <div class="setup-row">
+      <input type="text" value="${p.name}" onchange="players[${i}].name=this.value"
+        style="flex:1;padding:8px 12px;border-radius:8px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:1rem;" />
+      <button class="btn-remove" onclick="removePlayer(${i})">✕</button>
+    </div>`).join('');
+}
+
+function startGame() {
+  if (!players.length) ['Spieler 1', 'Spieler 2'].forEach(n => addPlayer(n));
+  round = 1; activeIndex = 0; finalRound = false; finalRoundLeader = -1;
+  players.forEach(p => { p.totalScore = 0; p.roundScores = []; });
+  resetTurn();
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('game').style.display  = 'block';
+  render();
+}
+
+function resetTurn() {
+  throwSlots = []; currentItems = []; roundPoints = 0;
+  bonusThrowMode = false; drillingCount = {}; sixAlert = null;
+}
+
+// ═══════════════════════════════════════════════════════
+// SIX-OF-A-KIND DETECTION
+// ═══════════════════════════════════════════════════════
+// Returns { face } if the items in this throw complete a six-of-a-kind
+// (second drilling of same face), else null. Does NOT mutate drillingCount.
+function detectSixOfAKind(items) {
+  const newCounts = {};
+  for (const item of items) {
+    const face = FACE_BY_DRILLING_PTS[item.pts];
+    if (face !== undefined) newCounts[face] = (newCounts[face] || 0) + 1;
+  }
+  for (const [faceStr, cnt] of Object.entries(newCounts)) {
+    const face = Number(faceStr);
+    if ((drillingCount[face] || 0) + cnt >= 2) return { face };
+  }
+  return null;
+}
+
+function commitDrillingCounts(items) {
+  for (const item of items) {
+    const face = FACE_BY_DRILLING_PTS[item.pts];
+    if (face !== undefined) drillingCount[face] = (drillingCount[face] || 0) + 1;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// SCORE INPUT
+// ═══════════════════════════════════════════════════════
+function addItem(pts, label) {
+  const normalDone = throwSlots.filter(s => !s.bonus).length;
+  const locked = normalDone >= MAX_THROWS && roundPoints < MIN_ROUND && !bonusThrowMode;
+  if (locked) return;
+  if (!canAdd(pts)) return; // not enough dice
+  currentItems.push({ pts, label });
+  render();
+}
+
+function undoItem() {
+  if (currentItems.length) { currentItems.pop(); render(); }
+}
+
+// ═══════════════════════════════════════════════════════
+// CLOSE THROW
+// ═══════════════════════════════════════════════════════
+function closeThrow() {
+  if (!currentItems.length) return;
+
+  const six = detectSixOfAKind(currentItems);
+  sixAlert = six;
+
+  const diceUsed = currentThrowDice();
+
+  if (six) {
+    // ── Six-of-a-kind rule: this round's score becomes ONLY 10.000 ──
+    // Wipe all previously committed slots
+    throwSlots = [];
+    roundPoints = 0;
+    drillingCount = {};
+
+    // New single slot: just the 10.000
+    const slotItems = [{ pts: 10000, label: `🎯 6× ${six.face}er = 10.000!` }];
+    throwSlots.push({ items: slotItems, pts: 10000, diceUsed: 6, bonus: false, isSix: true });
+    roundPoints = 10000;
+    currentItems = [];
+    bonusThrowMode = true; // six-of-a-kind counts as full throw → bonus
+  } else {
+    const slotPts  = currentThrowPts();
+    const isBonus  = bonusThrowMode;
+    const isFull   = diceUsed === diceAtStartOfThrow(); // used all available dice
+
+    commitDrillingCounts(currentItems);
+    throwSlots.push({ items: [...currentItems], pts: slotPts, diceUsed, bonus: isBonus, isSix: false });
+    roundPoints += slotPts;
+    currentItems = [];
+
+    // Full throw (all dice used) → bonus with 6
+    bonusThrowMode = isFull;
+  }
+
+  render();
+}
+
+// ═══════════════════════════════════════════════════════
+// ROUND ACTIONS
+// ═══════════════════════════════════════════════════════
+function stopRound() {
+  if (totalRoundPts() < MIN_ROUND) return;
+  if (currentItems.length) {
+    commitDrillingCounts(currentItems);
+    throwSlots.push({ items: [...currentItems], pts: currentThrowPts(), diceUsed: currentThrowDice(), bonus: bonusThrowMode, isSix: false });
+    roundPoints += currentThrowPts();
+    currentItems = [];
+  }
+  const p = players[activeIndex];
+  p.totalScore  += roundPoints;
+  p.roundScores.push(roundPoints);
+  checkWin();
+  advancePlayer();
+}
+
+function recordBust() {
+  players[activeIndex].roundScores.push(0);
+  advancePlayer();
+}
+
+function advancePlayer() {
+  activeIndex = (activeIndex + 1) % players.length;
+  if (activeIndex === 0) round++;
+  if (finalRound && activeIndex === finalRoundLeader) { finishGame(); return; }
+  resetTurn();
+  render();
+}
+
+function checkWin() {
+  const p = players[activeIndex];
+  if (!finalRound && p.totalScore >= WIN_SCORE) { finalRound = true; finalRoundLeader = activeIndex; }
+}
+
+// ═══════════════════════════════════════════════════════
+// FINISH & PERSIST
+// ═══════════════════════════════════════════════════════
+function finishGame() {
+  const rec = {
+    date: new Date().toISOString(),
+    rounds: round,
+    winner: [...players].sort((a, b) => b.totalScore - a.totalScore)[0].name,
+    players: players.map(p => ({
+      name: p.name,
+      totalScore: p.totalScore,
+      roundScores: [...p.roundScores],
+      busts: p.roundScores.filter(s => s === 0).length,
+      bestRound: p.roundScores.length ? Math.max(...p.roundScores) : 0,
+      avgRound: (() => {
+        const pos = p.roundScores.filter(s => s > 0);
+        return pos.length ? Math.round(pos.reduce((a, b) => a + b, 0) / pos.length) : 0;
+      })(),
+    })),
+  };
+  appendGame(rec);
+  showWinner();
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════════════════
+function render() { renderLeft(); renderLeaderboard(); }
+
+function renderLeft() {
+  const panel       = document.getElementById('left-panel');
+  const currentPts  = currentThrowPts();
+  const totalPts    = totalRoundPts();
+  const normalDone  = throwSlots.filter(s => !s.bonus && !s.isSix).length;
+  const after3      = normalDone >= MAX_THROWS && !bonusThrowMode;
+  const after3locked = after3 && roundPoints < MIN_ROUND;
+  const after3free   = after3 && roundPoints >= MIN_ROUND;
+  const canClose    = currentItems.length > 0 && !after3locked;
+  const canStop     = totalPts >= MIN_ROUND;
+
+  // ── Dice bar ──
+  const startDice   = diceAtStartOfThrow();
+  const usedSoFar   = currentThrowDice();
+  const diceLeft    = startDice - usedSoFar;
+  const diceBarHtml = `
+    <div class="dice-bar">
+      <div class="dice-bar-label">Würfel im Becher:</div>
+      <div class="dice-pips">
+        ${Array.from({length: TOTAL_DICE}, (_, i) => {
+          const avail = i < diceLeft;
+          const faces = ['⚀','⚁','⚂','⚃','⚄','⚅'];
+          return `<div class="die ${avail ? 'available' : 'used'}">${avail ? faces[i % 6] : '·'}</div>`;
+        }).join('')}
+      </div>
+      <div class="dice-count-label">${diceLeft} / ${startDice}</div>
+    </div>`;
+
+  // ── Status ──
+  let statusMsg = '', statusClass = '';
+  if (bonusThrowMode) {
+    statusMsg = '🔥 Bonus-Wurf mit allen 6 Würfeln!';
+    statusClass = 'bonus';
+  } else if (after3locked) {
+    statusMsg = '❌ Unter 300 Punkten nach 3 Würfen → Bust!';
+    statusClass = 'bust';
+  } else if (after3free) {
+    statusMsg = currentItems.length
+      ? `Zusatzwurf ${throwSlots.length + 1}: ${currentItems.map(x => x.label).join(' + ')} = ${currentPts} Pkt.`
+      : `✅ Minimum erreicht – Stopp oder Zusatzwurf ${throwSlots.length + 1} wagen!`;
+    statusClass = 'good';
+  } else if (!normalDone && !currentItems.length) {
+    statusMsg = 'Wurf 1 von 3 – Kombinationen wählen, dann „Wurf abschließen"';
+  } else {
+    const tn = normalDone + 1;
+    statusMsg = currentItems.length
+      ? `Wurf ${tn}: ${currentItems.map(x => x.label).join(' + ')} = ${currentPts} Pkt. (${diceLeft} Würfel übrig)`
+      : `Wurf ${tn} von 3 – Kombinationen wählen (${diceLeft} Würfel)`;
+    statusClass = totalPts >= MIN_ROUND ? 'good' : 'warn';
+  }
+
+  // ── Throw slots ──
+  const showOpen   = !after3locked;
+  const totalSlots = Math.max(MAX_THROWS, throwSlots.length + (showOpen ? 1 : 0));
+  const slotsHtml  = Array.from({length: totalSlots}, (_, i) => {
+    if (i < throwSlots.length) {
+      const s = throwSlots[i];
+      const cls = s.isSix ? 'six' : s.bonus ? 'bonus' : '';
+      const lbl = s.isSix ? '🎯 6 Gleiche' : s.bonus ? '🔥 Bonus' : `Wurf ${i + 1}`;
+      return `<div class="throw-slot done ${cls}">
+        <div class="slot-label">${lbl}</div>
+        <div class="slot-val">${s.items.map(x => x.label).join('<br>')}</div>
+        <div class="slot-total">${s.pts.toLocaleString('de')}</div></div>`;
+    } else if (i === throwSlots.length && showOpen) {
+      const isExtra = i >= MAX_THROWS && !bonusThrowMode;
+      const lbl = bonusThrowMode ? '🔥 Bonus' : isExtra ? `+Wurf ${i + 1}` : `Wurf ${i + 1}`;
+      return `<div class="throw-slot current ${bonusThrowMode ? 'bonus' : ''} ${isExtra ? 'extra' : ''}">
+        <div class="slot-label">${lbl}</div>
+        <div class="slot-val">${currentItems.length ? currentItems.map(x => x.label).join('<br>') : '—'}</div>
+        ${currentItems.length ? `<div class="slot-total">${currentPts}</div>` : ''}</div>`;
+    }
+    return `<div class="throw-slot"><div class="slot-label">Wurf ${i + 1}</div><div class="slot-val">—</div></div>`;
+  }).join('');
+
+  // ── Six-of-a-kind banner ──
+  const sixBanner = sixAlert
+    ? `<div class="sixofakind-banner">🎯 SECHS GLEICHE (${sixAlert.face}er über Würfe)! Rundenstand auf 10.000 gesetzt – Bonus-Wurf!</div>`
+    : '';
+
+  // ── Accumulator ──
+  const throwNum = throwSlots.length + 1;
+  const isExtra  = throwSlots.length >= MAX_THROWS && !bonusThrowMode;
+  const accumHtml = `
+    <div class="current-throw-box ${bonusThrowMode ? 'bonus-mode' : ''}">
+      <div>
+        <div class="ct-label">${bonusThrowMode ? '🔥 Bonus-Wurf' : isExtra ? `➕ Zusatzwurf ${throwNum}` : `Aktueller Wurf ${throwNum}`}</div>
+        <div class="ct-items">${currentItems.length ? currentItems.map(x => x.label).join(' + ') : 'Noch nichts gewählt'}</div>
+      </div>
+      <div class="ct-total">${currentPts} <small>Pkt.</small></div>
+    </div>`;
+
+  // ── Score buttons ──
+  const hardLocked = after3locked; // completely locked
+
+  const normalDefs = [
+    { pts: 100,  label: '1 (einzeln)',  top: '⚀', mid: 'einzeln' },
+    { pts: 50,   label: '5 (einzeln)',  top: '⚄', mid: 'einzeln' },
+    { pts: 200,  label: 'Drei 2er',     top: '2',  mid: '× 3' },
+    { pts: 300,  label: 'Drei 3er',     top: '3',  mid: '× 3' },
+    { pts: 400,  label: 'Drei 4er',     top: '4',  mid: '× 3' },
+    { pts: 500,  label: 'Drei 5er',     top: '5',  mid: '× 3' },
+    { pts: 600,  label: 'Drei 6er',     top: '6',  mid: '× 3' },
+    { pts: 1000, label: 'Drei 1er',     top: '1',  mid: '× 3' },
+  ];
+
+  const normalBtns = normalDefs.map(d => {
+    const dis = hardLocked || !canAdd(d.pts);
+    const title = !canAdd(d.pts) && !hardLocked ? `Braucht ${COMBO_DICE[d.pts]} Würfel (noch ${diceLeft} übrig)` : '';
+    return `<button class="score-btn" onclick="addItem(${d.pts},'${d.label}')" ${dis ? 'disabled' : ''} title="${title}">
+      <strong>${d.top}</strong><br><small>${d.mid}</small><br>${d.pts} Pkt.</button>`;
+  }).join('');
+
+  const specialDefs = [
+    { pts: 750,   label: 'Drei Paare', sub: '3 Paare · 6🎲' },
+    { pts: 2000,  label: 'Straße',     sub: '1–6 · 6🎲' },
+    { pts: 10000, label: '6 Gleiche',  sub: '10.000! · 6🎲' },
+  ];
+  const specialBtns = specialDefs.map(d => {
+    const dis = hardLocked || !canAdd(d.pts);
+    const title = !canAdd(d.pts) && !hardLocked ? `Braucht ${COMBO_DICE[d.pts]} Würfel (noch ${diceLeft} übrig)` : '';
+    return `<button class="score-btn special" onclick="addItem(${d.pts},'${d.label}')" ${dis ? 'disabled' : ''} title="${title}">
+      ${d.label}<br><small>${d.sub}</small><br>${d.pts.toLocaleString('de')} Pkt.</button>`;
+  }).join('');
+
+  panel.innerHTML = `
+    <div class="round-banner">Runde <strong>${round}</strong>${finalRound ? ' · <span style="color:#f0c040">⚠️ Finalrunde!</span>' : ''}</div>
+    ${players.map((pl, pi) => `
+      <div class="player-card ${pi === activeIndex ? 'active-player' : ''}">
+        <div class="card-header">
+          <span class="player-name-badge">${pi === activeIndex ? '🎲' : '👤'} ${pl.name}${pi === activeIndex ? ' <small style="color:#e94560;font-weight:400">– dran</small>' : ''}</span>
+          <div class="score-chips">
+            <div class="chip"><div class="val">${pl.totalScore.toLocaleString('de')}</div><div class="lbl">Gesamt</div></div>
+            ${pi === activeIndex ? `<div class="chip"><div class="val" style="color:#7fffaa">${totalRoundPts().toLocaleString('de')}</div><div class="lbl">Diese Runde</div></div>` : ''}
+          </div>
+        </div>
+        ${pi === activeIndex ? `
+          ${sixBanner}
+          ${diceBarHtml}
+          <div class="throw-tracker">${slotsHtml}</div>
+          ${accumHtml}
+          <div class="section-label">Einzelwürfe &amp; Drillinge</div>
+          <div class="btn-grid">${normalBtns}</div>
+          <div class="section-label">Sonderwürfe</div>
+          <div class="btn-grid">${specialBtns}</div>
+          <div class="action-row">
+            <button class="btn-close-throw" onclick="closeThrow()"
+              style="${bonusThrowMode ? 'border-color:#f0c040;color:#f0c040;' : ''}"
+              ${canClose ? '' : 'disabled'}>${bonusThrowMode ? '🔥' : '✔'} Wurf abschließen</button>
+            <button class="btn-undo-item" onclick="undoItem()">↩</button>
+          </div>
+          <div class="action-row">
+            <button class="btn-stop" onclick="stopRound()" ${canStop ? '' : 'disabled'}>
+              ✅ Stopp &amp; eintragen (${totalRoundPts().toLocaleString('de')} Pkt.)</button>
+            <button class="score-btn bust-btn" onclick="recordBust()" style="padding:8px 14px">💀 Bust</button>
+          </div>
+          <div class="throw-status ${statusClass}">${statusMsg}</div>
+        ` : ''}
+      </div>`).join('')}`;
+}
+
+function renderLeaderboard() {
+  const sorted = [...players].map((p, i) => ({...p, origIndex: i})).sort((a, b) => b.totalScore - a.totalScore);
+  document.getElementById('leaderboard-body').innerHTML = sorted.map((p, rank) => {
+    const pct = Math.min(100, Math.round(p.totalScore / WIN_SCORE * 100));
+    return `<div class="lb-row ${rank === 0 && p.totalScore > 0 ? 'lb-leader' : ''} ${p.origIndex === activeIndex ? 'lb-active' : ''}">
+      <div class="lb-rank">${rank === 0 && p.totalScore > 0 ? '👑' : rank + 1}</div>
+      <div style="flex:1">
+        <div class="lb-name">${p.name}</div>
+        <div class="lb-rounds">${p.roundScores.length} Runde(n)</div>
+        <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
+      </div>
+      <div class="lb-score">${p.totalScore.toLocaleString('de')}</div></div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+// WINNER
+// ═══════════════════════════════════════════════════════
+function showWinner() {
+  const w = [...players].sort((a, b) => b.totalScore - a.totalScore)[0];
+  document.getElementById('winner-name').textContent  = '🏆 ' + w.name;
+  document.getElementById('winner-score').textContent = w.totalScore.toLocaleString('de');
+  document.getElementById('winner-sub').textContent   = `nach ${w.roundScores.length} Runden`;
+  document.getElementById('winner-overlay').classList.add('show');
+}
+
+function resetGame() {
+  document.getElementById('winner-overlay').classList.remove('show');
+  players.forEach(p => { p.totalScore = 0; p.roundScores = []; });
+  document.getElementById('game').style.display  = 'none';
+  document.getElementById('setup').style.display = 'block';
+  renderSetupList();
+}
+
+// ═══════════════════════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════════════════════
+function renderStats() {
+  const history = loadHistory();
+  const el = document.getElementById('stats-content');
+  if (!history.length) {
+    el.innerHTML = '<div class="stats-empty">Noch keine Spiele gespeichert.<br>Spiele eine Runde, um Statistiken zu sehen! 🎲</div>';
+    return;
+  }
+  const totalGames = history.length;
+  const avgRounds  = Math.round(history.reduce((s, g) => s + g.rounds, 0) / totalGames);
+
+  const pm = {};
+  for (const game of history) {
+    for (const p of game.players) {
+      if (!pm[p.name]) pm[p.name] = { wins: 0, games: 0, bestGame: 0, busts: 0, bestRound: 0, scoreSum: 0, scoreCnt: 0 };
+      const m = pm[p.name];
+      m.games++; m.bestGame = Math.max(m.bestGame, p.totalScore);
+      m.busts += p.busts; m.bestRound = Math.max(m.bestRound, p.bestRound);
+      if (p.avgRound) { m.scoreSum += p.avgRound; m.scoreCnt++; }
+      if (game.winner === p.name) m.wins++;
+    }
+  }
+
+  const histRows = [...history].reverse().slice(0, 20).map(g => {
+    const date = new Date(g.date).toLocaleDateString('de-DE', {day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const cells = g.players.map(p => `<td class="${p.name === g.winner ? 'winner-cell' : ''}">${p.name}: ${p.totalScore.toLocaleString('de')}</td>`).join('');
+    return `<tr><td>${date}</td>${cells}<td>${g.rounds}</td></tr>`;
+  }).join('');
+  const maxCols = Math.max(...history.map(g => g.players.length));
+  const pHeaders = Array.from({length: maxCols}, (_, i) => `<th>Spieler ${i + 1}</th>`).join('');
+
+  el.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-card"><div class="sv">${totalGames}</div><div class="sl">Spiele gesamt</div></div>
+      <div class="stat-card"><div class="sv">${avgRounds}</div><div class="sl">Ø Runden / Spiel</div></div>
+      <div class="stat-card"><div class="sv">${Object.keys(pm).length}</div><div class="sl">Verschiedene Spieler</div></div>
+    </div>
+    <div class="player-stats-section">
+      <h3>Spieler-Bestenliste</h3>
+      <div class="player-stats-grid">
+        ${Object.entries(pm).sort((a, b) => b[1].wins - a[1].wins).map(([name, m]) => `
+          <div class="ps-card">
+            <div class="ps-name">👤 ${name}</div>
+            <div class="ps-row"><span>🏆 Siege</span><span>${m.wins} / ${m.games}</span></div>
+            <div class="ps-row"><span>🎯 Bestes Spiel</span><span>${m.bestGame.toLocaleString('de')}</span></div>
+            <div class="ps-row"><span>⭐ Beste Runde</span><span>${m.bestRound.toLocaleString('de')}</span></div>
+            <div class="ps-row"><span>📈 Ø Runde</span><span>${m.scoreCnt ? Math.round(m.scoreSum / m.scoreCnt).toLocaleString('de') : '–'}</span></div>
+            <div class="ps-row"><span>💀 Busts</span><span>${m.busts}</span></div>
+          </div>`).join('')}
+      </div>
+    </div>
+    <div class="section-divider"></div>
+    <div class="player-stats-section">
+      <h3>Spielverlauf (letzte 20 Spiele)</h3>
+      <div style="overflow-x:auto">
+        <table class="history-table">
+          <thead><tr><th>Datum</th>${pHeaders}<th>Runden</th></tr></thead>
+          <tbody>${histRows}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════
+document.getElementById('new-player-name').addEventListener('keydown', e => { if (e.key === 'Enter') addPlayer(); });
+['Spieler 1', 'Spieler 2'].forEach(n => addPlayer(n));
+</script>
+
+</body>
+</html>
