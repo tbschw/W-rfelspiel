@@ -184,6 +184,18 @@
     .streak-badge { display: inline-block; background: #2a1f00; border: 1px solid #f0c040; color: #f0c040; border-radius: 6px; padding: 2px 8px; font-size: 0.75rem; font-weight: 700; margin-left: 6px; }
 
     .section-divider { height: 1px; background: #0f3460; margin: 24px 0; }
+    .rank-card { background:#16213e; border-radius:12px; padding:16px; margin-bottom:16px; }
+    .rank-card h3 { font-size:.95rem; color:#e94560; margin-bottom:4px; }
+    .rank-card .sub { font-size:.72rem; color:#888; margin-bottom:12px; }
+    .rank-row { display:flex; align-items:center; gap:10px; margin-bottom:7px; font-size:.9rem; }
+    .rank-row .rn { width:78px; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .rank-row .rb { flex:1; background:#0f3460; border-radius:6px; height:16px; overflow:hidden; }
+    .rank-row .rb div { height:100%; background:#e94560; border-radius:6px; }
+    .rank-row .rc { width:34px; text-align:right; font-weight:800; color:#e94560; }
+    .tally-table { width:100%; border-collapse:collapse; font-size:.85rem; margin-top:6px; }
+    .tally-table td, .tally-table th { padding:5px 6px; text-align:right; border-bottom:1px solid #0f3460; }
+    .tally-table th:first-child, .tally-table td:first-child { text-align:left; }
+    .tally-table th { color:#888; font-weight:600; font-size:.7rem; text-transform:uppercase; }
     .section-title { font-size: 0.9rem; color: #e94560; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
     .history-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
     .history-table th { text-align: left; color: #888; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.5px; padding: 6px 8px; border-bottom: 1px solid #0f3460; }
@@ -390,6 +402,12 @@ drop policy if exists "wuerfel_players_all" on public.wuerfel_players;
 create policy "wuerfel_players_all" on public.wuerfel_players
   for all to anon using (true) with check (true);`;
 
+// Strichlisten von den handschriftlichen Zetteln (pro Jahr, nicht einzelnen Spielern zugeordnet)
+const PAPER_TALLY = [
+  { year:2022, straights:16, tenK:16 }, { year:2023, straights:11, tenK:8 }, { year:2024, straights:15, tenK:15 },
+  { year:2025, straights:17, tenK:19 }, { year:2026, straights:24, tenK:15 }
+];
+
 const COMBO_DICE = { 100:1, 50:1, 200:3, 300:3, 400:3, 500:3, 600:3, 1000:3, 750:6, 2000:6, 10000:6 };
 const DRILLING_PTS_BY_FACE = { 1:1000, 2:200, 3:300, 4:400, 5:500, 6:600 };
 const FACE_BY_DRILLING_PTS = Object.fromEntries(Object.entries(DRILLING_PTS_BY_FACE).map(([f,p])=>[p,Number(f)]));
@@ -451,7 +469,7 @@ function computeStore(games) {
     for (const p of g.players) {
       if (!store[p.name]) store[p.name] = {
         name:p.name, games:0, wins:0, totalRoundsPlayed:0, totalPoints:0, totalBusts:0,
-        bestRound:0, bestGame:0, winStreak:0, currentStreak:0, roundScores:[]
+        bestRound:0, bestGame:0, winStreak:0, currentStreak:0, tenK:0, straights:0, roundScores:[]
       };
       const m   = store[p.name];
       const rs  = p.roundScores || [];
@@ -462,6 +480,8 @@ function computeStore(games) {
       m.totalBusts        += rs.filter(r => r.bust).length;
       m.bestRound          = Math.max(m.bestRound, pos.length ? Math.max(...pos.map(r => r.pts)) : 0);
       m.bestGame           = Math.max(m.bestGame, p.score || 0);
+      m.tenK              += pos.filter(r => r.pts >= 10000).length;
+      m.straights         += rs.reduce((n, r) => n + (r.straights || 0), 0);
       if (g.winner === p.name) { m.wins++; m.currentStreak++; m.winStreak = Math.max(m.winStreak, m.currentStreak); }
       else                     { m.currentStreak = 0; }
       rs.forEach(r => m.roundScores.push({ pts:r.pts, bust:!!r.bust, gameId:g.id, date:g.date }));
@@ -858,7 +878,8 @@ function stopRound() {
   }
   const p=players[activeIndex];
   p.totalScore+=roundPoints;
-  p.roundScores.push({pts:roundPoints, bust:false});
+  const straights = throwSlots.reduce((n,sl)=>n+sl.items.filter(it=>it.pts===2000&&it.label==='Straße').length,0);
+  p.roundScores.push(straights ? {pts:roundPoints, bust:false, straights} : {pts:roundPoints, bust:false});
   checkWin();
   advancePlayer();
 }
@@ -1077,11 +1098,41 @@ function renderStats() {
         <div class="pl-stat"><div class="v">${m.totalPoints.toLocaleString('de')}</div><div class="l">Punkte gesamt</div></div>
         <div class="pl-stat"><div class="v">${m.totalRoundsPlayed}</div><div class="l">Runden gesamt</div></div>
         <div class="pl-stat"><div class="v">${bustRate}%</div><div class="l">Bust-Quote</div></div>
+        <div class="pl-stat"><div class="v">${m.tenK}</div><div class="l">10.000+ Runden</div></div>
+        <div class="pl-stat"><div class="v">${m.straights}</div><div class="l">Straßen (neu)</div></div>
       </div>
       <div class="dist-label">Punkteverteilung</div>
       ${distHtml}
     </div>`;
   }).join('');
+
+  const rankHtml = (arr, key, emptyMsg) => {
+    const list = arr.filter(m => m[key] > 0).sort((a,b) => b[key]-a[key] || a.name.localeCompare(b.name,'de'));
+    if (!list.length) return `<div style="color:#888;font-size:.85rem">${emptyMsg}</div>`;
+    const mx = list[0][key];
+    return list.map(m => `<div class="rank-row"><div class="rn">${esc(m.name)}</div><div class="rb"><div style="width:${Math.round(m[key]/mx*100)}%"></div></div><div class="rc">${m[key]}</div></div>`).join('');
+  };
+  const sums = Object.values(store);
+  const totTenK = sums.reduce((s,m)=>s+m.tenK,0), totStr = sums.reduce((s,m)=>s+m.straights,0);
+  const paperS = PAPER_TALLY.reduce((s,y)=>s+y.straights,0), paperT = PAPER_TALLY.reduce((s,y)=>s+y.tenK,0);
+  const specialHtml = `
+    <div class="section-title">10.000er &amp; Straßen</div>
+    <div class="rank-card">
+      <h3>🎯 Runden mit 10.000+ Punkten</h3>
+      <div class="sub">${totTenK} insgesamt · aus allen gespeicherten Spielen, pro Spieler</div>
+      ${rankHtml(sums, 'tenK', 'Noch keine Runde mit 10.000+ Punkten.')}
+    </div>
+    <div class="rank-card">
+      <h3>🛣️ Geworfene Straßen</h3>
+      <div class="sub">Pro Spieler zählt die App ab jetzt mit (${totStr} bisher). Für die alten Spiele gibt es nur die Strichlisten der Zettel:</div>
+      ${rankHtml(sums, 'straights', 'Noch keine Straße in der App erfasst.')}
+      <table class="tally-table">
+        <thead><tr><th>Zettel</th><th>Straßen</th><th>10.000er</th></tr></thead>
+        <tbody>${PAPER_TALLY.map(y=>`<tr><td>${y.year}</td><td>${y.straights}</td><td>${y.tenK}</td></tr>`).join('')}
+        <tr style="font-weight:800;color:#e94560"><td>Gesamt</td><td>${paperS}</td><td>${paperT}</td></tr></tbody>
+      </table>
+    </div>
+    <div class="section-divider"></div>`;
 
   const sortedGames = [...games].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,30);
   const histRows = sortedGames.map(g=>{
@@ -1104,6 +1155,7 @@ function renderStats() {
       <div class="sum-card"><div class="sv">${Object.keys(store).length}</div><div class="sl">Spieler</div></div>
     </div>
 
+    ${specialHtml}
     <div class="section-title">Spieler-Lifetime</div>
     <div class="players-lifetime">${playerCards}</div>
 
