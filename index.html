@@ -30,6 +30,13 @@
     .btn-add    { background: #0f3460; color: #eee; }
     .btn-start  { background: #e94560; color: #fff; width: 100%; padding: 10px; font-size: 1rem; margin-top: 8px; }
     .btn-remove { background: transparent; color: #e94560; font-size: 1.1rem; padding: 4px 8px; }
+    .roster-label { font-size: .8rem; color: #8892b0; margin: 4px 0 8px; display: flex; justify-content: space-between; align-items: center; }
+    .roster-edit { background: transparent; color: #8892b0; font-size: .8rem; padding: 2px 6px; }
+    .roster { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .chip { background: #0f3460; color: #eee; padding: 8px 14px; border-radius: 999px; font-size: .95rem; border: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px; }
+    .chip.sel { border-color: #e94560; background: #1c2f5e; }
+    .chip .x { color: #e94560; font-weight: 700; padding-left: 2px; }
+    .setup-sub { font-size: .8rem; color: #8892b0; margin: 10px 0 8px; }
 
     /* Game layout */
     #game { display: none; }
@@ -221,11 +228,14 @@
 <div id="view-game">
   <div id="setup">
     <h2>Spieler einrichten</h2>
-    <div id="player-list"></div>
+    <div class="roster-label"><span>Spieler antippen, um mitzuspielen</span><button class="roster-edit" id="roster-edit-btn" onclick="toggleRosterEdit()">✎ Liste bearbeiten</button></div>
+    <div class="roster" id="roster"></div>
     <div class="setup-row">
-      <input type="text" id="new-player-name" placeholder="Spielername" />
-      <button class="btn-add" onclick="addPlayer()">+ Hinzufügen</button>
+      <input type="text" id="new-player-name" placeholder="Neuer Spieler" />
+      <button class="btn-add" onclick="createPlayer()">+ Anlegen</button>
     </div>
+    <div class="setup-sub" id="order-label">Reihenfolge am Tisch</div>
+    <div id="player-list"></div>
     <button class="btn-start" onclick="startGame()">Spiel starten ▶</button>
   </div>
 
@@ -342,6 +352,9 @@ const SUPABASE_URL_DEFAULT = '';
 const SUPABASE_KEY_DEFAULT = '';
 
 const TABLE      = 'wuerfel_games';
+const PLAYERS_TABLE = 'wuerfel_players';
+const LS_ROSTER  = 'wds_roster_v1';        // feste Spielerliste (Cache)
+const LS_ROSTER_PEND = 'wds_roster_pending_v1';
 const LS_GAMES   = 'wds_games_v2';        // lokaler Cache aller Spiele
 const LS_PENDING = 'wds_pending_v2';      // Spiele, die noch hochgeladen werden müssen
 const LS_CFG     = 'wds_supabase_cfg_v1';
@@ -358,6 +371,18 @@ alter table public.wuerfel_games enable row level security;
 grant select, insert, update, delete on public.wuerfel_games to anon;
 drop policy if exists "wuerfel_all" on public.wuerfel_games;
 create policy "wuerfel_all" on public.wuerfel_games
+  for all to anon using (true) with check (true);
+
+create table if not exists public.wuerfel_players (
+  id text primary key,
+  name text not null,
+  deleted boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table public.wuerfel_players enable row level security;
+grant select, insert, update, delete on public.wuerfel_players to anon;
+drop policy if exists "wuerfel_players_all" on public.wuerfel_players;
+create policy "wuerfel_players_all" on public.wuerfel_players
   for all to anon using (true) with check (true);`;
 
 const COMBO_DICE = { 100:1, 50:1, 200:3, 300:3, 400:3, 500:3, 600:3, 1000:3, 750:6, 2000:6, 10000:6 };
@@ -483,14 +508,14 @@ function getCfg() {
   return { url, key, ok: !!(url && key) };
 }
 
-async function sb({ method = 'GET', body, prefer, query = '' } = {}) {
+async function sb({ method = 'GET', body, prefer, query = '', table = TABLE } = {}) {
   const cfg = getCfg();
   if (!cfg.ok) throw new Error('Supabase nicht konfiguriert');
   const headers = { apikey: cfg.key };
   if (cfg.key.startsWith('eyJ')) headers['Authorization'] = 'Bearer ' + cfg.key; // nur bei klassischem JWT-Key
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (prefer) headers['Prefer'] = prefer;
-  const res = await fetch(`${cfg.url}/rest/v1/${TABLE}${query}`, {
+  const res = await fetch(`${cfg.url}/rest/v1/${table}${query}`, {
     method, headers, body: body !== undefined ? JSON.stringify(body) : undefined
   });
   if (!res.ok) {
@@ -510,6 +535,50 @@ function explainErr(e) {
   if (/401|403|permission|JWT|Invalid API key|row-level security/i.test(m)) return 'Zugriff verweigert – Key prüfen und das SQL (Policies) ausführen.';
   if (/Failed to fetch|NetworkError|Load failed|offline/i.test(m)) return 'Keine Verbindung zu Supabase.';
   return m;
+}
+
+// ── Spielerliste (feste Spieler, wie beim Darts-Projekt) ──
+function loadRoster() { try { return JSON.parse(localStorage.getItem(LS_ROSTER) || '[]'); } catch { return []; } }
+function saveRoster(r) { localStorage.setItem(LS_ROSTER, JSON.stringify(r)); }
+function loadRosterPending() { try { return JSON.parse(localStorage.getItem(LS_ROSTER_PEND) || '[]'); } catch { return []; } }
+function saveRosterPending(a) { localStorage.setItem(LS_ROSTER_PEND, JSON.stringify([...new Set(a)])); }
+const activeRoster = () => loadRoster().filter(p => !p.deleted).sort((a,b) => a.name.localeCompare(b.name, 'de'));
+const slugId = n => n.trim().toLowerCase().replace(/\s+/g, '-');
+
+// Wenn noch keine Liste existiert: aus den bisherigen Spielen übernehmen
+function ensureRoster() {
+  if (loadRoster().length) return;
+  const names = [...new Set(loadGames().flatMap(g => g.players.map(p => p.name)))];
+  if (names.length) saveRoster(names.map(n => ({ id: slugId(n), name: n, deleted: false, updated_at: new Date().toISOString() })));
+}
+
+function rosterUpsert(name, deleted) {
+  const roster = loadRoster();
+  const id = slugId(name);
+  let p = roster.find(x => x.id === id || x.name.toLowerCase() === name.trim().toLowerCase());
+  if (p) { p.deleted = deleted; p.updated_at = new Date().toISOString(); }
+  else { p = { id, name: name.trim(), deleted, updated_at: new Date().toISOString() }; roster.push(p); }
+  saveRoster(roster);
+  saveRosterPending([...loadRosterPending(), p.id]);
+  return p;
+}
+
+async function syncRoster() {
+  try {
+    const pend = loadRosterPending();
+    const rows = loadRoster().filter(p => pend.includes(p.id));
+    if (rows.length) {
+      await sb({ table: PLAYERS_TABLE, method:'POST', prefer:'resolution=merge-duplicates,return=minimal', query:'?on_conflict=id',
+                 body: rows.map(p => ({ id:p.id, name:p.name, deleted:!!p.deleted, updated_at:p.updated_at })) });
+      saveRosterPending(loadRosterPending().filter(id => !rows.some(r => r.id === id)));
+    }
+    const remote = await sb({ table: PLAYERS_TABLE, query:'?select=*&limit=1000' });
+    if (remote) saveRoster(remote.map(r => ({ id:r.id, name:r.name, deleted:!!r.deleted, updated_at:r.updated_at })));
+    renderSetupList();
+  } catch (e) {
+    // Spieler-Tabelle fehlt oder nicht erreichbar: Spiele-Sync soll trotzdem laufen
+    console.warn('Spielerliste:', e);
+  }
 }
 
 let syncing = false;
@@ -540,6 +609,7 @@ async function syncNow() {
       offset += 1000;
     }
     saveGames(all.map(rowToGame));
+    await syncRoster();
     localStorage.setItem(LS_LASTSYNC, new Date().toISOString());
     setSync('ok', `${all.length} Spiel${all.length === 1 ? '' : 'e'} synchron.`);
     if (document.getElementById('view-stats').style.display !== 'none') renderStats();
@@ -647,26 +717,63 @@ function showTab(tab) {
 // ═══════════════════════════════════════════════════════
 // SETUP
 // ═══════════════════════════════════════════════════════
-function addPlayer(name) {
-  const input = document.getElementById('new-player-name');
-  const n = (name || input.value).trim();
-  if (!n) return;
-  players.push({ name:n, totalScore:0, roundScores:[] });
-  input.value = '';
+let rosterEdit = false;
+function toggleRosterEdit() { rosterEdit = !rosterEdit; renderSetupList(); }
+
+function selectPlayer(name) {
+  const i = players.findIndex(p => p.name === name);
+  if (i >= 0) players.splice(i, 1);
+  else players.push({ name, totalScore:0, roundScores:[] });
   renderSetupList();
 }
+function createPlayer() {
+  const input = document.getElementById('new-player-name');
+  const n = input.value.trim();
+  if (!n) return;
+  const exists = activeRoster().find(p => p.name.toLowerCase() === n.toLowerCase());
+  const name = exists ? exists.name : rosterUpsert(n, false).name;
+  if (!players.some(p => p.name === name)) players.push({ name, totalScore:0, roundScores:[] });
+  input.value = '';
+  renderSetupList();
+  if (getCfg().ok) syncNow();
+}
+function removeFromRoster(name) {
+  if (!confirm(`„${name}“ aus der Spielerliste entfernen?\nDie bisherigen Spiele und Statistiken bleiben erhalten.`)) return;
+  rosterUpsert(name, true);
+  const i = players.findIndex(p => p.name === name);
+  if (i >= 0) players.splice(i, 1);
+  renderSetupList();
+  if (getCfg().ok) syncNow();
+}
 function removePlayer(i) { players.splice(i,1); renderSetupList(); }
+function movePlayer(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= players.length) return;
+  [players[i], players[j]] = [players[j], players[i]];
+  renderSetupList();
+}
 function renderSetupList() {
+  ensureRoster();
+  const roster = activeRoster();
+  document.getElementById('roster-edit-btn').textContent = rosterEdit ? '✓ Fertig' : '✎ Liste bearbeiten';
+  document.getElementById('roster').innerHTML = roster.length ? roster.map(p => {
+    const sel = players.some(x => x.name === p.name);
+    return rosterEdit
+      ? `<span class="chip" data-name="${esc(p.name)}" onclick="removeFromRoster(this.dataset.name)">${esc(p.name)} <span class="x">✕</span></span>`
+      : `<span class="chip${sel ? ' sel' : ''}" data-name="${esc(p.name)}" onclick="selectPlayer(this.dataset.name)">${esc(p.name)}</span>`;
+  }).join('') : '<span style="color:#8892b0;font-size:.9rem">Noch keine Spieler – unten einen neuen anlegen.</span>';
+  document.getElementById('order-label').style.display = players.length ? '' : 'none';
   document.getElementById('player-list').innerHTML = players.map((p,i) => `
-    <div class="setup-row">
-      <input type="text" value="${esc(p.name)}" onchange="players[${i}].name=this.value"
-        style="flex:1;padding:8px 12px;border-radius:8px;border:1px solid #0f3460;background:#0f3460;color:#eee;font-size:1rem;"/>
+    <div class="setup-row" style="margin-bottom:8px">
+      <span style="flex:1;padding:8px 12px;border-radius:8px;background:#0f3460;font-size:1rem;">${i+1}. ${esc(p.name)}</span>
+      <button class="btn-remove" onclick="movePlayer(${i},-1)" style="color:#8892b0">↑</button>
+      <button class="btn-remove" onclick="movePlayer(${i},1)" style="color:#8892b0">↓</button>
       <button class="btn-remove" onclick="removePlayer(${i})">✕</button>
     </div>`).join('');
 }
 
 function startGame() {
-  if (!players.length) ['Spieler 1','Spieler 2'].forEach(n=>addPlayer(n));
+  if (!players.length) { alert('Bitte mindestens einen Spieler auswählen oder anlegen.'); return; }
   round=1; activeIndex=0; finalRound=false; finalRoundLeader=-1;
   currentGameId = uid();
   players.forEach(p=>{ p.totalScore=0; p.roundScores=[]; });
@@ -1050,6 +1157,8 @@ async function confirmDeletePlayer() {
     })).filter(g => g.players.length);
     saveGames(games);
     savePending(loadPending().filter(id => games.some(g => g.id === id)));
+    rosterUpsert(name, true);
+    if (getCfg().ok) syncRoster();
     closeDeleteModal();
     renderStats();
   } catch (e) {
@@ -1062,9 +1171,9 @@ async function confirmDeletePlayer() {
 // ═══════════════════════════════════════════════════════
 // INIT
 // ═══════════════════════════════════════════════════════
-document.getElementById('new-player-name').addEventListener('keydown', e=>{ if(e.key==='Enter') addPlayer(); });
-['Spieler 1','Spieler 2'].forEach(n=>addPlayer(n));
+document.getElementById('new-player-name').addEventListener('keydown', e=>{ if(e.key==='Enter') createPlayer(); });
 migrateV1();
+renderSetupList();
 updateSyncUi();
 if (getCfg().ok) syncNow();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && getCfg().ok) syncNow(); });
