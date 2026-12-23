@@ -228,6 +228,9 @@
     .sync-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
     .btn-primary { background: #4aa8e8; color: #04223a; }
     .btn-small { background: #0f3460; color: #eee; font-size: 0.8rem; padding: 6px 12px; }
+    .btn-undo-item:disabled { opacity:.35; cursor:not-allowed; }
+    #err-banner { display:none; position:fixed; left:0; right:0; bottom:0; z-index:200; background:#7a1020; color:#fff; padding:12px 16px; font-size:.9rem; }
+    #err-banner button { margin-left:10px; padding:6px 14px; border:0; border-radius:8px; background:#fff; color:#7a1020; font-weight:700; }
   </style>
 </head>
 <body>
@@ -258,7 +261,7 @@
 
   <div id="game">
     <div class="global-controls">
-      <button class="btn-reset" onclick="resetGame()">↺ Neu starten</button>
+      <button class="btn-reset" onclick="confirmReset()">↺ Neu starten</button>
     </div>
     <div class="game-layout">
       <div id="left-panel"></div>
@@ -303,6 +306,8 @@
 </div>
 
 <!-- WINNER OVERLAY -->
+<div id="err-banner"><span id="err-msg"></span><button onclick="location.reload()">Neu laden</button></div>
+
 <div id="winner-overlay">
   <div class="winner-box">
     <div style="font-size:3rem">🏆</div>
@@ -311,6 +316,7 @@
     <p style="margin-top:8px">Punkte</p>
     <p id="winner-sub"></p>
     <button class="btn-start" style="margin-top:20px" onclick="resetGame()">Neues Spiel</button>
+    <button class="btn-undo-item" style="margin-top:12px;padding:10px 16px" onclick="undoRound()">⏪ Letzte Runde korrigieren</button>
   </div>
 </div>
 
@@ -427,6 +433,44 @@ let finalRoundLeader = -1;
 let drillingCount    = {};
 let sixAlert         = null;
 let currentGameId    = null;
+let turnHistory      = [];   // Schritte innerhalb der laufenden Runde (für ↩)
+let roundHistory     = [];   // abgeschlossene Runden (für „Vorherige Runde korrigieren“)
+let gameFinished     = false;
+const LS_CURRENT     = 'wds_current_v1';
+const clone = o => JSON.parse(JSON.stringify(o));
+const turnSnap = () => clone({ throwSlots, currentItems, roundPoints, bonusThrowMode, drillingCount, sixAlert });
+function applyTurn(t) { ({ throwSlots, currentItems, roundPoints, bonusThrowMode, drillingCount, sixAlert } = clone(t)); }
+const gameSnap = () => clone({ players, round, activeIndex, finalRound, finalRoundLeader });
+function applyGame(g) { ({ players, round, activeIndex, finalRound, finalRoundLeader } = clone(g)); }
+
+// Laufendes Spiel laufend sichern, damit nach Absturz/Neuladen nichts verloren geht
+function persistCurrent() {
+  try {
+    if (!players.length || document.getElementById('game').style.display !== 'block') return;
+    localStorage.setItem(LS_CURRENT, JSON.stringify({ game:gameSnap(), turn:turnSnap(), turnHistory, roundHistory, currentGameId, gameFinished }));
+  } catch (e) {}
+}
+function restoreCurrent() {
+  try {
+    const raw = localStorage.getItem(LS_CURRENT);
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    if (!s || !s.game || !s.game.players || !s.game.players.length) return;
+    applyGame(s.game); applyTurn(s.turn);
+    turnHistory = s.turnHistory || []; roundHistory = s.roundHistory || [];
+    currentGameId = s.currentGameId || uid(); gameFinished = !!s.gameFinished;
+    document.getElementById('setup').style.display = 'none';
+    document.getElementById('game').style.display = 'block';
+    render();
+    if (gameFinished) showWinner();
+  } catch (e) { localStorage.removeItem(LS_CURRENT); }
+}
+function showError(msg) {
+  const b = document.getElementById('err-banner'); if (!b) return;
+  document.getElementById('err-msg').textContent = 'Fehler: ' + msg + ' – das Spiel ist gesichert.';
+  b.style.display = 'block';
+}
+window.addEventListener('error', e => showError(e.message || 'unbekannt'));
 
 // ═══════════════════════════════════════════════════════
 // HELPERS
@@ -803,7 +847,7 @@ function renderSetupList() {
 function startGame() {
   if (!players.length) { alert('Bitte mindestens einen Spieler auswählen oder anlegen.'); return; }
   round=1; activeIndex=0; finalRound=false; finalRoundLeader=-1;
-  currentGameId = uid();
+  currentGameId = uid(); gameFinished = false; roundHistory = [];
   players.forEach(p=>{ p.totalScore=0; p.roundScores=[]; });
   resetTurn();
   document.getElementById('setup').style.display='none';
@@ -813,7 +857,7 @@ function startGame() {
 
 function resetTurn() {
   throwSlots=[]; currentItems=[]; roundPoints=0;
-  bonusThrowMode=false; drillingCount={}; sixAlert=null;
+  bonusThrowMode=false; drillingCount={}; sixAlert=null; turnHistory=[];
 }
 
 // ═══════════════════════════════════════════════════════
@@ -836,16 +880,36 @@ function addItem(pts, label) {
   const normalDone = throwSlots.filter(s=>!s.bonus&&!s.isSix).length;
   const locked = normalDone>=MAX_THROWS && roundPoints<MIN_ROUND && !bonusThrowMode;
   if (locked || !canAdd(pts)) return;
+  turnHistory.push(turnSnap());
   currentItems.push({pts, label});
   render();
 }
-function undoItem() { if(currentItems.length){currentItems.pop();render();} }
+function undoItem() {
+  if (!turnHistory.length) return;
+  applyTurn(turnHistory.pop());
+  render();
+}
+function undoRound() {
+  if (!roundHistory.length) return;
+  const s = roundHistory.pop();
+  applyGame(s.game); applyTurn(s.turn); turnHistory = s.turnHistory || [];
+  gameFinished = false;
+  document.getElementById('winner-overlay').classList.remove('show');
+  document.getElementById('game').style.display = 'block';
+  render();
+}
+function confirmReset() {
+  const started = players.some(p => p.roundScores.length);
+  if (!gameFinished && started && !confirm('Laufendes Spiel wirklich verwerfen?')) return;
+  resetGame();
+}
 
 // ═══════════════════════════════════════════════════════
 // CLOSE THROW
 // ═══════════════════════════════════════════════════════
 function closeThrow() {
   if (!currentItems.length) return;
+  turnHistory.push(turnSnap());
   const six = detectSixOfAKind(currentItems);
   sixAlert = six;
   const diceUsed = currentThrowDice();
@@ -871,6 +935,7 @@ function closeThrow() {
 // ═══════════════════════════════════════════════════════
 function stopRound() {
   if (totalRoundPts()<MIN_ROUND) return;
+  roundHistory.push({ game:gameSnap(), turn:turnSnap(), turnHistory:clone(turnHistory) });
   if (currentItems.length) {
     commitDrillingCounts(currentItems);
     throwSlots.push({items:[...currentItems], pts:currentThrowPts(), diceUsed:currentThrowDice(), bonus:bonusThrowMode, isSix:false});
@@ -885,6 +950,7 @@ function stopRound() {
 }
 
 function recordBust() {
+  roundHistory.push({ game:gameSnap(), turn:turnSnap(), turnHistory:clone(turnHistory) });
   players[activeIndex].roundScores.push({pts:0, bust:true});
   advancePlayer();
 }
@@ -892,8 +958,9 @@ function recordBust() {
 function advancePlayer() {
   activeIndex=(activeIndex+1)%players.length;
   if(activeIndex===0) round++;
+  resetTurn();
   if(finalRound && activeIndex===finalRoundLeader){ finishGame(); return; }
-  resetTurn(); render();
+  render();
 }
 
 function checkWin() {
@@ -914,7 +981,7 @@ function finishGame() {
     players: players.map(p => ({
       name: p.name,
       score: p.totalScore,
-      roundScores: p.roundScores.map(r => ({ pts:r.pts, bust:!!r.bust }))
+      roundScores: p.roundScores.map(r => r.straights ? { pts:r.pts, bust:!!r.bust, straights:r.straights } : { pts:r.pts, bust:!!r.bust })
     }))
   };
   const games = loadGames().filter(g => g.id !== rec.id);
@@ -922,6 +989,8 @@ function finishGame() {
   saveGames(games);
   savePending([...loadPending(), rec.id]);   // wird beim nächsten Sync hochgeladen
   updateSyncUi();
+  gameFinished = true;
+  persistCurrent();
   showWinner();
   syncNow();
 }
@@ -929,7 +998,7 @@ function finishGame() {
 // ═══════════════════════════════════════════════════════
 // RENDER GAME
 // ═══════════════════════════════════════════════════════
-function render() { renderLeft(); renderLeaderboard(); }
+function render() { renderLeft(); renderLeaderboard(); persistCurrent(); }
 
 function renderLeft() {
   const panel      = document.getElementById('left-panel');
@@ -995,11 +1064,14 @@ function renderLeft() {
           <div class="btn-grid">${specialBtns}</div>
           <div class="action-row">
             <button class="btn-close-throw" onclick="closeThrow()" style="${bonusThrowMode?'border-color:#f0c040;color:#f0c040;':''}" ${canClose?'':'disabled'}>${bonusThrowMode?'🔥':'✔'} Wurf abschließen</button>
-            <button class="btn-undo-item" onclick="undoItem()">↩</button>
+            <button class="btn-undo-item" onclick="undoItem()" ${turnHistory.length?'':'disabled'} title="Letzten Schritt zurück">↩</button>
           </div>
           <div class="action-row">
             <button class="btn-stop" onclick="stopRound()" ${canStop?'':'disabled'}>✅ Stopp &amp; eintragen (${totalRoundPts().toLocaleString('de')} Pkt.)</button>
             <button class="score-btn bust-btn" onclick="recordBust()" style="padding:8px 14px">💀 Bust</button>
+          </div>
+          <div class="action-row">
+            <button class="btn-undo-item" onclick="undoRound()" ${roundHistory.length?'':'disabled'} style="flex:1;padding:8px 14px">⏪ Vorherige Runde korrigieren</button>
           </div>
           <div class="throw-status ${statusClass}">${statusMsg}</div>
         `:''}
@@ -1029,6 +1101,7 @@ function showWinner() {
   document.getElementById('winner-overlay').classList.add('show');
 }
 function resetGame() {
+  localStorage.removeItem(LS_CURRENT); gameFinished = false; roundHistory = []; turnHistory = [];
   document.getElementById('winner-overlay').classList.remove('show');
   players.forEach(p=>{p.totalScore=0;p.roundScores=[];});
   document.getElementById('game').style.display ='none';
@@ -1235,6 +1308,7 @@ document.getElementById('new-player-name').addEventListener('keydown', e=>{ if(e
 migrateV1();
 renderSetupList();
 updateSyncUi();
+restoreCurrent();
 if (getCfg().ok) syncNow();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && getCfg().ok) syncNow(); });
 window.addEventListener('online', () => { if (getCfg().ok) syncNow(); });
