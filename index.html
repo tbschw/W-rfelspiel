@@ -1127,6 +1127,7 @@ function renderStats() {
   const totalRounds  = games.reduce((s,g)=>s+(g.rounds||0),0);
   const allRoundScores = Object.values(store).flatMap(m=>m.roundScores);
   const totalBusts   = allRoundScores.filter(r=>r.bust).length;
+  const avgAllInclBust = allRoundScores.length ? Math.round(allRoundScores.reduce((s,r)=>s+r.pts,0)/allRoundScores.length) : 0;
   const avgRoundAll  = (() => { const pos=allRoundScores.filter(r=>!r.bust); return pos.length?Math.round(pos.reduce((s,r)=>s+r.pts,0)/pos.length):0; })();
 
   const distColors = ['#0f3460','#1a5c8a','#2a8a4a','#e98a20','#e94560'];
@@ -1134,6 +1135,7 @@ function renderStats() {
   const playerCards = Object.values(store).sort((a,b)=>b.wins-a.wins).map(m => {
     const posRounds = m.roundScores.filter(r=>!r.bust);
     const avgRound  = posRounds.length ? Math.round(posRounds.reduce((s,r)=>s+r.pts,0)/posRounds.length) : 0;
+    const avgAll    = m.roundScores.length ? Math.round(m.roundScores.reduce((s,r)=>s+r.pts,0)/m.roundScores.length) : 0;
     const winRate   = m.games ? Math.round(m.wins/m.games*100) : 0;
     const bustRate  = m.totalRoundsPlayed ? Math.round(m.totalBusts/m.totalRoundsPlayed*100) : 0;
 
@@ -1167,7 +1169,8 @@ function renderStats() {
         <div class="pl-stat"><div class="v">${winRate}%</div><div class="l">Siegquote</div></div>
         <div class="pl-stat"><div class="v">${m.bestGame.toLocaleString('de')}</div><div class="l">Bestes Spiel</div></div>
         <div class="pl-stat"><div class="v">${m.bestRound.toLocaleString('de')}</div><div class="l">Beste Runde</div></div>
-        <div class="pl-stat"><div class="v">${avgRound.toLocaleString('de')}</div><div class="l">Ø Runde</div></div>
+        <div class="pl-stat"><div class="v">${avgRound.toLocaleString('de')}</div><div class="l">Ø aufgeschriebene Runde</div></div>
+        <div class="pl-stat"><div class="v">${avgAll.toLocaleString('de')}</div><div class="l">Ø alle Runden (inkl. Bust)</div></div>
         <div class="pl-stat"><div class="v">${m.totalPoints.toLocaleString('de')}</div><div class="l">Punkte gesamt</div></div>
         <div class="pl-stat"><div class="v">${m.totalRoundsPlayed}</div><div class="l">Runden gesamt</div></div>
         <div class="pl-stat"><div class="v">${bustRate}%</div><div class="l">Bust-Quote</div></div>
@@ -1223,7 +1226,8 @@ function renderStats() {
     <div class="summary-grid">
       <div class="sum-card"><div class="sv">${totalGames}</div><div class="sl">Spiele</div></div>
       <div class="sum-card"><div class="sv">${totalRounds}</div><div class="sl">Runden gesamt</div></div>
-      <div class="sum-card"><div class="sv">${avgRoundAll.toLocaleString('de')}</div><div class="sl">Ø Punkte / Runde</div></div>
+      <div class="sum-card"><div class="sv">${avgRoundAll.toLocaleString('de')}</div><div class="sl">Ø Punkte / aufgeschriebene Runde</div></div>
+      <div class="sum-card"><div class="sv">${avgAllInclBust.toLocaleString('de')}</div><div class="sl">Ø Punkte / Runde inkl. Bust</div></div>
       <div class="sum-card"><div class="sv">${totalBusts}</div><div class="sl">Busts gesamt</div></div>
       <div class="sum-card"><div class="sv">${Object.keys(store).length}</div><div class="sl">Spieler</div></div>
     </div>
