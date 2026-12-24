@@ -228,6 +228,18 @@
     .sync-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
     .btn-primary { background: #4aa8e8; color: #04223a; }
     .btn-small { background: #0f3460; color: #eee; font-size: 0.8rem; padding: 6px 12px; }
+    .pts-row { display:flex; gap:8px; margin-top:10px; }
+    #pts-input { flex:1; min-width:0; font-size:1.7rem; font-weight:700; padding:12px 14px; border-radius:10px; border:2px solid #2a5c8a; background:#0d1b3a; color:#fff; text-align:right; }
+    #pts-input:focus { outline:none; border-color:#e94560; }
+    .pts-row .btn-stop { flex:0 0 auto; padding:0 22px; font-size:1.05rem; border-radius:10px; }
+    .pts-preview { min-height:20px; margin-top:4px; text-align:right; font-size:.85rem; color:#7fffaa; }
+    .last-rounds { margin-top:6px; font-size:.78rem; color:#8892b0; }
+    .cnt-row { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:6px; }
+    .cnt-wrap { display:flex; flex-direction:column; gap:4px; }
+    .cnt-btn { display:flex; flex-direction:column; align-items:center; gap:2px; padding:12px 4px; border-radius:12px; background:#2a1040; color:#d4a0ff; border:1px solid #4a2a6a; font-weight:700; }
+    .cnt-btn:active { background:#3d1a5c; }
+    .cnt-ico { font-size:1.4rem; } .cnt-lbl { font-size:.9rem; } .cnt-num { font-size:1.9rem; color:#fff; line-height:1.1; }
+    .cnt-minus { padding:6px; font-size:.8rem; background:#222; color:#aaa; border-radius:8px; }
     .btn-undo-item:disabled { opacity:.35; cursor:not-allowed; }
     #err-banner { display:none; position:fixed; left:0; right:0; bottom:0; z-index:200; background:#7a1020; color:#fff; padding:12px 16px; font-size:.9rem; }
     #err-banner button { margin-left:10px; padding:6px 14px; border:0; border-radius:8px; background:#fff; color:#7a1020; font-weight:700; }
@@ -236,7 +248,7 @@
 <body>
 
 <h1>🎲 Würfelspiel</h1>
-<p class="subtitle">Ziel: 15.000 Punkte · Mind. 300 pro Runde · Mind. 1 Würfel pro Wurf</p>
+<p class="subtitle">Ziel: 15.000 Punkte · Mind. 300 pro Runde</p>
 
 <div class="nav-tabs">
   <button class="nav-tab active" id="tab-game"  onclick="showTab('game')">🎮 Spiel</button>
@@ -414,9 +426,6 @@ const PAPER_TALLY = [
   { year:2025, straights:17, tenK:19 }, { year:2026, straights:33, tenK:21 }
 ];
 
-const COMBO_DICE = { 100:1, 50:1, 200:3, 300:3, 400:3, 500:3, 600:3, 1000:3, 750:6, 2000:6, 10000:6 };
-const DRILLING_PTS_BY_FACE = { 1:1000, 2:200, 3:300, 4:400, 5:500, 6:600 };
-const FACE_BY_DRILLING_PTS = Object.fromEntries(Object.entries(DRILLING_PTS_BY_FACE).map(([f,p])=>[p,Number(f)]));
 
 // ═══════════════════════════════════════════════════════
 // GAME STATE
@@ -424,22 +433,15 @@ const FACE_BY_DRILLING_PTS = Object.fromEntries(Object.entries(DRILLING_PTS_BY_F
 let players          = [];
 let round            = 1;
 let activeIndex      = 0;
-let throwSlots       = [];
-let currentItems     = [];
-let roundPoints      = 0;
-let bonusThrowMode   = false;
 let finalRound       = false;
 let finalRoundLeader = -1;
-let drillingCount    = {};
-let sixAlert         = null;
+let turnCounts       = { s:0, t:0, z:0 };   // Straße, 10.000, 750 in der laufenden Runde
+let turnInput        = '';                  // eingetippte Punkte der laufenden Runde
 let currentGameId    = null;
-let turnHistory      = [];   // Schritte innerhalb der laufenden Runde (für ↩)
 let roundHistory     = [];   // abgeschlossene Runden (für „Vorherige Runde korrigieren“)
 let gameFinished     = false;
 const LS_CURRENT     = 'wds_current_v1';
 const clone = o => JSON.parse(JSON.stringify(o));
-const turnSnap = () => clone({ throwSlots, currentItems, roundPoints, bonusThrowMode, drillingCount, sixAlert });
-function applyTurn(t) { ({ throwSlots, currentItems, roundPoints, bonusThrowMode, drillingCount, sixAlert } = clone(t)); }
 const gameSnap = () => clone({ players, round, activeIndex, finalRound, finalRoundLeader });
 function applyGame(g) { ({ players, round, activeIndex, finalRound, finalRoundLeader } = clone(g)); }
 
@@ -447,7 +449,7 @@ function applyGame(g) { ({ players, round, activeIndex, finalRound, finalRoundLe
 function persistCurrent() {
   try {
     if (!players.length || document.getElementById('game').style.display !== 'block') return;
-    localStorage.setItem(LS_CURRENT, JSON.stringify({ game:gameSnap(), turn:turnSnap(), turnHistory, roundHistory, currentGameId, gameFinished }));
+    localStorage.setItem(LS_CURRENT, JSON.stringify({ game:gameSnap(), counts:turnCounts, input:turnInput, roundHistory, currentGameId, gameFinished }));
   } catch (e) {}
 }
 function restoreCurrent() {
@@ -456,8 +458,9 @@ function restoreCurrent() {
     if (!raw) return;
     const s = JSON.parse(raw);
     if (!s || !s.game || !s.game.players || !s.game.players.length) return;
-    applyGame(s.game); applyTurn(s.turn);
-    turnHistory = s.turnHistory || []; roundHistory = s.roundHistory || [];
+    applyGame(s.game);
+    turnCounts = Object.assign({ s:0, t:0, z:0 }, s.counts || {}); turnInput = s.input || '';
+    roundHistory = (s.roundHistory || []).filter(h => h && h.game);
     currentGameId = s.currentGameId || uid(); gameFinished = !!s.gameFinished;
     document.getElementById('setup').style.display = 'none';
     document.getElementById('game').style.display = 'block';
@@ -477,24 +480,6 @@ window.addEventListener('error', e => showError(e.message || 'unbekannt'));
 // ═══════════════════════════════════════════════════════
 const uid = () => Math.random().toString(36).slice(2,10)+Date.now().toString(36);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const currentThrowPts  = () => currentItems.reduce((s,x)=>s+x.pts, 0);
-const currentThrowDice = () => currentItems.reduce((s,x)=>s+(COMBO_DICE[x.pts]||0), 0);
-const totalRoundPts    = () => roundPoints + currentThrowPts();
-
-function diceAtStartOfThrow() {
-  if (bonusThrowMode) return TOTAL_DICE;
-  let remaining = TOTAL_DICE;
-  for (const slot of throwSlots) {
-    if (slot.isSix || slot.bonus) { remaining = TOTAL_DICE - slot.diceUsed; }
-    else {
-      remaining -= slot.diceUsed;
-      if (remaining <= 0) remaining = TOTAL_DICE;
-    }
-  }
-  return remaining;
-}
-const diceLeftInThrow = () => diceAtStartOfThrow() - currentThrowDice();
-const canAdd = pts => diceLeftInThrow() >= (COMBO_DICE[pts] || 0);
 
 // ═══════════════════════════════════════════════════════
 // LOCAL STORAGE (Cache)
@@ -513,7 +498,7 @@ function computeStore(games) {
     for (const p of g.players) {
       if (!store[p.name]) store[p.name] = {
         name:p.name, games:0, wins:0, totalRoundsPlayed:0, totalPoints:0, totalBusts:0,
-        bestRound:0, bestGame:0, winStreak:0, currentStreak:0, tenK:0, straights:0, roundScores:[]
+        bestRound:0, bestGame:0, winStreak:0, currentStreak:0, tenK:0, straights:0, pairs:0, roundScores:[]
       };
       const m   = store[p.name];
       const rs  = p.roundScores || [];
@@ -524,8 +509,9 @@ function computeStore(games) {
       m.totalBusts        += rs.filter(r => r.bust).length;
       m.bestRound          = Math.max(m.bestRound, pos.length ? Math.max(...pos.map(r => r.pts)) : 0);
       m.bestGame           = Math.max(m.bestGame, p.score || 0);
-      m.tenK              += pos.filter(r => r.pts >= 10000).length;
+      m.tenK              += rs.reduce((n, r) => n + Math.max(r.tenk || 0, (!r.bust && r.pts >= 10000) ? 1 : 0), 0);
       m.straights         += rs.reduce((n, r) => n + (r.straights || 0), 0);
+      m.pairs             += rs.reduce((n, r) => n + (r.pairs || 0), 0);
       if (g.winner === p.name) { m.wins++; m.currentStreak++; m.winStreak = Math.max(m.winStreak, m.currentStreak); }
       else                     { m.currentStreak = 0; }
       rs.forEach(r => m.roundScores.push({ pts:r.pts, bust:!!r.bust, gameId:g.id, date:g.date }));
@@ -855,44 +841,65 @@ function startGame() {
   render();
 }
 
-function resetTurn() {
-  throwSlots=[]; currentItems=[]; roundPoints=0;
-  bonusThrowMode=false; drillingCount={}; sixAlert=null; turnHistory=[];
-}
+function resetTurn() { turnCounts = { s:0, t:0, z:0 }; turnInput = ''; }
 
 // ═══════════════════════════════════════════════════════
-// SIX-OF-A-KIND
+// EINGABE: Punkte-Feld + Zähler (Straße, 10.000, 750)
 // ═══════════════════════════════════════════════════════
-function detectSixOfAKind(items) {
-  const nc={};
-  for (const item of items) { const f=FACE_BY_DRILLING_PTS[item.pts]; if(f!==undefined) nc[f]=(nc[f]||0)+1; }
-  for (const [fs,cnt] of Object.entries(nc)) { const f=Number(fs); if((drillingCount[f]||0)+cnt>=2) return {face:f}; }
-  return null;
+function fmtPts(n) { return Number(n).toLocaleString('de'); }
+function onPtsInput(el) {
+  turnInput = el.value;
+  persistCurrent();
+  updatePreview();
 }
-function commitDrillingCounts(items) {
-  for (const item of items) { const f=FACE_BY_DRILLING_PTS[item.pts]; if(f!==undefined) drillingCount[f]=(drillingCount[f]||0)+1; }
+function parsePts(raw) {
+  const t = String(raw).trim().replace(/[.\s]/g, '');
+  if (t === '') return null;
+  if (!/^\d+$/.test(t)) return NaN;
+  return parseInt(t, 10);
+}
+function updatePreview() {
+  const el = document.getElementById('pts-preview'); if (!el) return;
+  const pts = parsePts(turnInput);
+  const p = players[activeIndex];
+  el.textContent = (pts && !isNaN(pts)) ? '→ neuer Stand: ' + fmtPts(p.totalScore + pts) : '';
+}
+function bump(k, d) {
+  turnCounts[k] = Math.max(0, (turnCounts[k] || 0) + d);
+  const el = document.getElementById('cnt-' + k);
+  if (el) el.textContent = turnCounts[k];
+  persistCurrent();
 }
 
-// ═══════════════════════════════════════════════════════
-// SCORE INPUT
-// ═══════════════════════════════════════════════════════
-function addItem(pts, label) {
-  const normalDone = throwSlots.filter(s=>!s.bonus&&!s.isSix).length;
-  const locked = normalDone>=MAX_THROWS && roundPoints<MIN_ROUND && !bonusThrowMode;
-  if (locked || !canAdd(pts)) return;
-  turnHistory.push(turnSnap());
-  currentItems.push({pts, label});
-  render();
+function submitRound(forceBust) {
+  let pts = 0;
+  if (!forceBust) {
+    pts = parsePts(turnInput);
+    if (pts === null) { alert('Bitte die Punkte dieser Runde eingeben – oder „Bust“ drücken.'); return; }
+    if (isNaN(pts)) { alert('Bitte nur Ziffern eingeben.'); return; }
+    if (pts > 0 && pts % 50 !== 0 && !confirm(fmtPts(pts) + ' ist kein Vielfaches von 50. Trotzdem eintragen?')) return;
+    if (pts > 0 && pts < MIN_ROUND && !confirm('Nur ' + fmtPts(pts) + ' Punkte (unter ' + MIN_ROUND + '). Trotzdem eintragen?')) return;
+    if (pts > 25000 && !confirm(fmtPts(pts) + ' Punkte in einer Runde – stimmt das?')) return;
+  }
+  roundHistory.push({ game:gameSnap(), counts:clone(turnCounts), input:forceBust ? '' : turnInput });
+  const p = players[activeIndex];
+  const entry = pts > 0 ? { pts, bust:false } : { pts:0, bust:true };
+  if (turnCounts.s) entry.straights = turnCounts.s;
+  if (turnCounts.t) entry.tenk = turnCounts.t;
+  if (turnCounts.z) entry.pairs = turnCounts.z;
+  p.totalScore += pts;
+  p.roundScores.push(entry);
+  checkWin();
+  advancePlayer();
 }
-function undoItem() {
-  if (!turnHistory.length) return;
-  applyTurn(turnHistory.pop());
-  render();
-}
+function recordBust() { submitRound(true); }
+
 function undoRound() {
   if (!roundHistory.length) return;
   const s = roundHistory.pop();
-  applyGame(s.game); applyTurn(s.turn); turnHistory = s.turnHistory || [];
+  applyGame(s.game);
+  turnCounts = Object.assign({ s:0, t:0, z:0 }, s.counts || {});
+  turnInput = s.input || '';
   gameFinished = false;
   document.getElementById('winner-overlay').classList.remove('show');
   document.getElementById('game').style.display = 'block';
@@ -902,57 +909,6 @@ function confirmReset() {
   const started = players.some(p => p.roundScores.length);
   if (!gameFinished && started && !confirm('Laufendes Spiel wirklich verwerfen?')) return;
   resetGame();
-}
-
-// ═══════════════════════════════════════════════════════
-// CLOSE THROW
-// ═══════════════════════════════════════════════════════
-function closeThrow() {
-  if (!currentItems.length) return;
-  turnHistory.push(turnSnap());
-  const six = detectSixOfAKind(currentItems);
-  sixAlert = six;
-  const diceUsed = currentThrowDice();
-
-  if (six) {
-    throwSlots=[]; roundPoints=0; drillingCount={};
-    throwSlots.push({items:[{pts:10000,label:`🎯 6× ${six.face}er = 10.000!`}], pts:10000, diceUsed:6, bonus:false, isSix:true});
-    roundPoints=10000; currentItems=[]; bonusThrowMode=true;
-  } else {
-    const slotPts = currentThrowPts();
-    const isBonus = bonusThrowMode;
-    const isFull  = diceUsed === diceAtStartOfThrow();
-    commitDrillingCounts(currentItems);
-    throwSlots.push({items:[...currentItems], pts:slotPts, diceUsed, bonus:isBonus, isSix:false});
-    roundPoints += slotPts; currentItems=[];
-    bonusThrowMode = isFull;
-  }
-  render();
-}
-
-// ═══════════════════════════════════════════════════════
-// ROUND ACTIONS
-// ═══════════════════════════════════════════════════════
-function stopRound() {
-  if (totalRoundPts()<MIN_ROUND) return;
-  roundHistory.push({ game:gameSnap(), turn:turnSnap(), turnHistory:clone(turnHistory) });
-  if (currentItems.length) {
-    commitDrillingCounts(currentItems);
-    throwSlots.push({items:[...currentItems], pts:currentThrowPts(), diceUsed:currentThrowDice(), bonus:bonusThrowMode, isSix:false});
-    roundPoints+=currentThrowPts(); currentItems=[];
-  }
-  const p=players[activeIndex];
-  p.totalScore+=roundPoints;
-  const straights = throwSlots.reduce((n,sl)=>n+sl.items.filter(it=>it.pts===2000&&it.label==='Straße').length,0);
-  p.roundScores.push(straights ? {pts:roundPoints, bust:false, straights} : {pts:roundPoints, bust:false});
-  checkWin();
-  advancePlayer();
-}
-
-function recordBust() {
-  roundHistory.push({ game:gameSnap(), turn:turnSnap(), turnHistory:clone(turnHistory) });
-  players[activeIndex].roundScores.push({pts:0, bust:true});
-  advancePlayer();
 }
 
 function advancePlayer() {
@@ -981,7 +937,13 @@ function finishGame() {
     players: players.map(p => ({
       name: p.name,
       score: p.totalScore,
-      roundScores: p.roundScores.map(r => r.straights ? { pts:r.pts, bust:!!r.bust, straights:r.straights } : { pts:r.pts, bust:!!r.bust })
+      roundScores: p.roundScores.map(r => {
+        const o = { pts:r.pts, bust:!!r.bust };
+        if (r.straights) o.straights = r.straights;
+        if (r.tenk)      o.tenk = r.tenk;
+        if (r.pairs)     o.pairs = r.pairs;
+        return o;
+      })
     }))
   };
   const games = loadGames().filter(g => g.id !== rec.id);
@@ -1001,81 +963,46 @@ function finishGame() {
 function render() { renderLeft(); renderLeaderboard(); persistCurrent(); }
 
 function renderLeft() {
-  const panel      = document.getElementById('left-panel');
-  const currentPts = currentThrowPts();
-  const totalPts   = totalRoundPts();
-  const normalDone = throwSlots.filter(s=>!s.bonus&&!s.isSix).length;
-  const after3      = normalDone>=MAX_THROWS && !bonusThrowMode;
-  const after3locked= after3 && roundPoints<MIN_ROUND;
-  const after3free  = after3 && roundPoints>=MIN_ROUND;
-  const canClose   = currentItems.length>0 && !after3locked;
-  const canStop    = totalPts>=MIN_ROUND;
-  const diceLeft   = diceLeftInThrow();
-  const startDice  = diceAtStartOfThrow();
-
-  const faces=['⚀','⚁','⚂','⚃','⚄','⚅'];
-  const diceBarHtml=`<div class="dice-bar">
-    <div class="dice-bar-label">Im Becher:</div>
-    <div class="dice-pips">${Array.from({length:TOTAL_DICE},(_,i)=>`<div class="die ${i<diceLeft?'available':'used'}">${i<diceLeft?faces[i%6]:'·'}</div>`).join('')}</div>
-    <div class="dice-count-label">${diceLeft}/${startDice}</div></div>`;
-
-  let statusMsg='', statusClass='';
-  if (bonusThrowMode)     { statusMsg='🔥 Bonus-Wurf mit allen 6 Würfeln!'; statusClass='bonus'; }
-  else if (after3locked)  { statusMsg='❌ Unter 300 Punkten nach 3 Würfen → Bust!'; statusClass='bust'; }
-  else if (after3free)    { statusMsg=currentItems.length?`Zusatzwurf ${throwSlots.length+1}: ${currentItems.map(x=>x.label).join(' + ')} = ${currentPts} Pkt.`:`✅ Stopp oder Zusatzwurf ${throwSlots.length+1} wagen!`; statusClass='good'; }
-  else if (!normalDone&&!currentItems.length) { statusMsg='Wurf 1 von 3 – Kombinationen wählen, dann „Wurf abschließen“'; }
-  else { const tn=normalDone+1; statusMsg=currentItems.length?`Wurf ${tn}: ${currentItems.map(x=>x.label).join(' + ')} = ${currentPts} Pkt. (${diceLeft} Würfel übrig)`:`Wurf ${tn} von 3 – Kombinationen wählen (${diceLeft} Würfel)`; statusClass=totalPts>=MIN_ROUND?'good':'warn'; }
-
-  const showOpen=!after3locked;
-  const totalSlots=Math.max(MAX_THROWS,throwSlots.length+(showOpen?1:0));
-  const slotsHtml=Array.from({length:totalSlots},(_,i)=>{
-    if(i<throwSlots.length){const s=throwSlots[i];const cls=s.isSix?'six':s.bonus?'bonus':'';const lbl=s.isSix?'🎯 6 Gleiche':s.bonus?'🔥 Bonus':`Wurf ${i+1}`;return `<div class="throw-slot done ${cls}"><div class="slot-label">${lbl}</div><div class="slot-val">${s.items.map(x=>x.label).join('<br>')}</div><div class="slot-total">${s.pts.toLocaleString('de')}</div></div>`;}
-    else if(i===throwSlots.length&&showOpen){const isExtra=i>=MAX_THROWS&&!bonusThrowMode;const lbl=bonusThrowMode?'🔥 Bonus':isExtra?`+Wurf ${i+1}`:`Wurf ${i+1}`;return `<div class="throw-slot current ${bonusThrowMode?'bonus':''} ${isExtra?'extra':''}"><div class="slot-label">${lbl}</div><div class="slot-val">${currentItems.length?currentItems.map(x=>x.label).join('<br>'):'—'}</div>${currentItems.length?`<div class="slot-total">${currentPts}</div>`:''}</div>`;}
-    return `<div class="throw-slot"><div class="slot-label">Wurf ${i+1}</div><div class="slot-val">—</div></div>`;
-  }).join('');
-
-  const sixBanner=sixAlert?`<div class="sixofakind-banner">🎯 SECHS GLEICHE (${sixAlert.face}er über Würfe)! Rundenstand = 10.000 – Bonus-Wurf!</div>`:'';
-  const throwNum=throwSlots.length+1;const isExtra=throwSlots.length>=MAX_THROWS&&!bonusThrowMode;
-  const accumHtml=`<div class="current-throw-box ${bonusThrowMode?'bonus-mode':''}"><div><div class="ct-label">${bonusThrowMode?'🔥 Bonus-Wurf':isExtra?`➕ Zusatzwurf ${throwNum}`:`Aktueller Wurf ${throwNum}`}</div><div class="ct-items">${currentItems.length?currentItems.map(x=>x.label).join(' + '):'Noch nichts gewählt'}</div></div><div class="ct-total">${currentPts} <small>Pkt.</small></div></div>`;
-
-  const normalDefs=[{pts:100,label:'1 (einzeln)',top:'⚀',mid:'einzeln'},{pts:50,label:'5 (einzeln)',top:'⚄',mid:'einzeln'},{pts:200,label:'Drei 2er',top:'2',mid:'× 3'},{pts:300,label:'Drei 3er',top:'3',mid:'× 3'},{pts:400,label:'Drei 4er',top:'4',mid:'× 3'},{pts:500,label:'Drei 5er',top:'5',mid:'× 3'},{pts:600,label:'Drei 6er',top:'6',mid:'× 3'},{pts:1000,label:'Drei 1er',top:'1',mid:'× 3'}];
-  const normalBtns=normalDefs.map(d=>{const dis=after3locked||!canAdd(d.pts);return `<button class="score-btn" onclick="addItem(${d.pts},'${d.label}')" ${dis?'disabled':''} title="${!canAdd(d.pts)&&!after3locked?`Braucht ${COMBO_DICE[d.pts]} Würfel`:''}"><strong>${d.top}</strong><br><small>${d.mid}</small><br>${d.pts} Pkt.</button>`;}).join('');
-  const specialBtns=[{pts:750,label:'Drei Paare',sub:'3 Paare · 6🎲'},{pts:2000,label:'Straße',sub:'1–6 · 6🎲'},{pts:10000,label:'6 Gleiche',sub:'10.000! · 6🎲'}].map(d=>{const dis=after3locked||!canAdd(d.pts);return `<button class="score-btn special" onclick="addItem(${d.pts},'${d.label}')" ${dis?'disabled':''} title="${!canAdd(d.pts)&&!after3locked?`Braucht ${COMBO_DICE[d.pts]} Würfel`:''}"> ${d.label}<br><small>${d.sub}</small><br>${d.pts.toLocaleString('de')} Pkt.</button>`;}).join('');
-
+  const panel = document.getElementById('left-panel');
+  const cnt = (k, icon, label) => `
+    <div class="cnt-wrap">
+      <button class="cnt-btn" onclick="bump('${k}',1)"><span class="cnt-ico">${icon}</span><span class="cnt-lbl">${label}</span><span class="cnt-num" id="cnt-${k}">${turnCounts[k]||0}</span></button>
+      <button class="cnt-minus" onclick="bump('${k}',-1)" title="eins zurück">− 1</button>
+    </div>`;
   panel.innerHTML=`
     <div class="round-banner">Runde <strong>${round}</strong>${finalRound?' · <span style="color:#f0c040">⚠️ Finalrunde!</span>':''}</div>
-    ${players.map((pl,pi)=>`
+    ${players.map((pl,pi)=>{
+      const last = pl.roundScores.slice(-8).map(r=>r.bust?'–':fmtPts(r.pts)).join(' · ');
+      return `
       <div class="player-card ${pi===activeIndex?'active-player':''}">
         <div class="card-header">
           <span class="player-name-badge">${pi===activeIndex?'🎲':'👤'} ${esc(pl.name)}${pi===activeIndex?' <small style="color:#e94560;font-weight:400">– dran</small>':''}</span>
           <div class="score-chips">
-            <div class="chip"><div class="val">${pl.totalScore.toLocaleString('de')}</div><div class="lbl">Gesamt</div></div>
-            ${pi===activeIndex?`<div class="chip"><div class="val" style="color:#7fffaa">${totalRoundPts().toLocaleString('de')}</div><div class="lbl">Diese Runde</div></div>`:''}
+            <div class="chip"><div class="val">${fmtPts(pl.totalScore)}</div><div class="lbl">Gesamt</div></div>
           </div>
         </div>
+        ${last?`<div class="last-rounds">Letzte Runden: ${last}</div>`:''}
         ${pi===activeIndex?`
-          ${sixBanner}
-          ${diceBarHtml}
-          <div class="throw-tracker">${slotsHtml}</div>
-          ${accumHtml}
-          <div class="section-label">Einzelwürfe &amp; Drillinge</div>
-          <div class="btn-grid">${normalBtns}</div>
-          <div class="section-label">Sonderwürfe</div>
-          <div class="btn-grid">${specialBtns}</div>
-          <div class="action-row">
-            <button class="btn-close-throw" onclick="closeThrow()" style="${bonusThrowMode?'border-color:#f0c040;color:#f0c040;':''}" ${canClose?'':'disabled'}>${bonusThrowMode?'🔥':'✔'} Wurf abschließen</button>
-            <button class="btn-undo-item" onclick="undoItem()" ${turnHistory.length?'':'disabled'} title="Letzten Schritt zurück">↩</button>
+          <div class="pts-row">
+            <input id="pts-input" type="text" inputmode="numeric" pattern="[0-9.]*" autocomplete="off" placeholder="Punkte dieser Runde" value="${esc(turnInput)}" oninput="onPtsInput(this)" onkeydown="if(event.key==='Enter')submitRound(false)">
+            <button class="btn-stop" onclick="submitRound(false)">✓ Eintragen</button>
+          </div>
+          <div class="pts-preview" id="pts-preview"></div>
+          <div class="section-label">In dieser Runde geworfen</div>
+          <div class="cnt-row">
+            ${cnt('s','🛣️','Straße')}
+            ${cnt('t','🎯','10.000')}
+            ${cnt('z','🎲','750')}
           </div>
           <div class="action-row">
-            <button class="btn-stop" onclick="stopRound()" ${canStop?'':'disabled'}>✅ Stopp &amp; eintragen (${totalRoundPts().toLocaleString('de')} Pkt.)</button>
-            <button class="score-btn bust-btn" onclick="recordBust()" style="padding:8px 14px">💀 Bust</button>
+            <button class="score-btn bust-btn" onclick="recordBust()" style="flex:1;padding:12px 14px;font-size:1rem">💀 Bust (0 Punkte)</button>
           </div>
           <div class="action-row">
             <button class="btn-undo-item" onclick="undoRound()" ${roundHistory.length?'':'disabled'} style="flex:1;padding:8px 14px">⏪ Vorherige Runde korrigieren</button>
           </div>
-          <div class="throw-status ${statusClass}">${statusMsg}</div>
         `:''}
-      </div>`).join('')}`;
+      </div>`;}).join('')}`;
+  updatePreview();
 }
 
 function renderLeaderboard() {
@@ -1101,7 +1028,7 @@ function showWinner() {
   document.getElementById('winner-overlay').classList.add('show');
 }
 function resetGame() {
-  localStorage.removeItem(LS_CURRENT); gameFinished = false; roundHistory = []; turnHistory = [];
+  localStorage.removeItem(LS_CURRENT); gameFinished = false; roundHistory = []; resetTurn();
   document.getElementById('winner-overlay').classList.remove('show');
   players.forEach(p=>{p.totalScore=0;p.roundScores=[];});
   document.getElementById('game').style.display ='none';
@@ -1175,7 +1102,8 @@ function renderStats() {
         <div class="pl-stat"><div class="v">${m.totalRoundsPlayed}</div><div class="l">Runden gesamt</div></div>
         <div class="pl-stat"><div class="v">${bustRate}%</div><div class="l">Bust-Quote</div></div>
         <div class="pl-stat"><div class="v">${m.tenK}</div><div class="l">10.000+ Runden</div></div>
-        <div class="pl-stat"><div class="v">${m.straights}</div><div class="l">Straßen (neu)</div></div>
+        <div class="pl-stat"><div class="v">${m.straights}</div><div class="l">Straßen (gezählt)</div></div>
+        <div class="pl-stat"><div class="v">${m.pairs}</div><div class="l">750er (gezählt)</div></div>
       </div>
       <div class="dist-label">Punkteverteilung</div>
       ${distHtml}
@@ -1189,7 +1117,7 @@ function renderStats() {
     return list.map(m => `<div class="rank-row"><div class="rn">${esc(m.name)}</div><div class="rb"><div style="width:${Math.round(m[key]/mx*100)}%"></div></div><div class="rc">${m[key]}</div></div>`).join('');
   };
   const sums = Object.values(store);
-  const totTenK = sums.reduce((s,m)=>s+m.tenK,0), totStr = sums.reduce((s,m)=>s+m.straights,0);
+  const totTenK = sums.reduce((s,m)=>s+m.tenK,0), totStr = sums.reduce((s,m)=>s+m.straights,0), totPairs = sums.reduce((s,m)=>s+m.pairs,0);
   const paperS = PAPER_TALLY.reduce((s,y)=>s+y.straights,0), paperT = PAPER_TALLY.reduce((s,y)=>s+y.tenK,0);
   const specialHtml = `
     <div class="section-title">10.000er &amp; Straßen</div>
@@ -1200,13 +1128,18 @@ function renderStats() {
     </div>
     <div class="rank-card">
       <h3>🛣️ Geworfene Straßen</h3>
-      <div class="sub">Pro Spieler zählt die App ab jetzt mit (${totStr} bisher). Für die alten Spiele gibt es nur die Strichlisten der Zettel:</div>
+      <div class="sub">Pro Spieler zählt die App über den Straße-Knopf mit (${totStr} bisher). Für die alten Spiele gibt es nur die Strichlisten der Zettel:</div>
       ${rankHtml(sums, 'straights', 'Noch keine Straße in der App erfasst.')}
       <table class="tally-table">
         <thead><tr><th>Zettel</th><th>Straßen</th><th>10.000er</th></tr></thead>
         <tbody>${PAPER_TALLY.map(y=>`<tr><td>${y.year}</td><td>${y.straights}</td><td>${y.tenK}</td></tr>`).join('')}
         <tr style="font-weight:800;color:#e94560"><td>Gesamt</td><td>${paperS}</td><td>${paperT}</td></tr></tbody>
       </table>
+    </div>
+    <div class="rank-card">
+      <h3>🎲 Drei Paare (750)</h3>
+      <div class="sub">${totPairs} gezählt · seit die App die 750er mitzählt</div>
+      ${rankHtml(sums, 'pairs', 'Noch kein 750er erfasst.')}
     </div>
     <div class="section-divider"></div>`;
 
